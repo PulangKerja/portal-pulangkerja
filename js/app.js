@@ -10,6 +10,8 @@
   const DEMO = demoParams.get("demo") === "1";
   const DEMO_ROLE = ["admin", "mentor", "member"].includes(demoParams.get("role")) ? demoParams.get("role") : "member";
   const SESSION_KEY = "pkdh_session";
+  const THEME_KEY = "pkdh_theme";
+  let currentTheme = localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
   const DEMO_USER = { name: "Rina Setyawati", email: "rina@example.test", role: "member", status: "active" };
   let state = {
     user: DEMO ? Object.assign({}, DEMO_USER, { role: DEMO_ROLE }) : null,
@@ -26,6 +28,15 @@
     dashboardRangeDays: 30,
     dashboardLevel: ""
   };
+
+  function applyTheme(theme) {
+    currentTheme = theme;
+    document.documentElement.dataset.theme = theme;
+    const themeColor = document.querySelector('meta[name="theme-color"]');
+    if (themeColor) themeColor.content = theme === "dark" ? "#17161d" : "#fcf8ff";
+  }
+
+  applyTheme(currentTheme);
 
   const demo = {
     courses: [
@@ -302,7 +313,8 @@
       '<div class="brand"><div class="brand-mark small">PK</div><span class="brand-name">PulangKerja</span></div>' +
       '<span class="nav-label">Menu Utama</span><nav class="nav-list">' + renderLinks(primary) + '</nav>' +
       (admin.length ? '<span class="nav-label">Instruktur & Admin</span><nav class="nav-list">' + renderLinks(admin) + "</nav>" : "") +
-      '</div><div class="sidebar-bottom">' + (settings ? renderLinks([settings]) : '<button class="nav-item" data-action="logout">' + icon("logout") + "<span>Keluar</span></button>") + "</div></aside>";
+      '</div><div class="sidebar-bottom">' + (settings ? renderLinks([settings]) : "") +
+      '<button class="nav-item" data-action="logout">' + icon("logout") + "<span>Keluar</span></button></div></aside>";
   }
 
   function topbar(user, role) {
@@ -310,7 +322,7 @@
     const hasPageSearch = ["catalog", "courses", "library"].includes(routeInfo().name);
     const search = hasPageSearch ? "" : '<label class="searchbox">' + icon("search") + '<span class="sr-only">Cari kelas</span><input id="global-search" type="search" placeholder="Cari kelas..."></label>';
     return '<header class="topbar"><div class="topbar-left"><button class="icon-button mobile-menu" data-action="toggle-sidebar" aria-label="Buka menu">' + icon("menu") + '</button>' + search + '</div>' +
-      '<div class="topbar-actions"><span class="role-pill">' + esc(roleLabel(role)) + '</span><button class="icon-button" aria-label="Notifikasi">' + icon("notifications") + '</button><div class="user-chip"><div class="avatar">' + esc(initials(name)) + '</div><div class="user-meta"><strong>' + esc(name) + '</strong><small>' + esc(roleLabel(role)) + '</small></div></div></div></header>';
+      '<div class="topbar-actions"><span class="role-pill">' + esc(roleLabel(role)) + '</span><button class="icon-button theme-toggle" data-action="toggle-theme" aria-label="' + (currentTheme === "dark" ? "Aktifkan mode terang" : "Aktifkan mode malam") + '" title="' + (currentTheme === "dark" ? "Mode terang" : "Mode malam") + '">' + icon(currentTheme === "dark" ? "light_mode" : "dark_mode") + '</button><button class="icon-button notification-button" aria-label="Notifikasi">' + icon("notifications") + '</button><button class="icon-button logout-button" data-action="logout" aria-label="Keluar" title="Keluar">' + icon("logout") + '</button><div class="user-chip"><div class="avatar">' + esc(initials(name)) + '</div><div class="user-meta"><strong>' + esc(name) + '</strong><small>' + esc(roleLabel(role)) + '</small></div></div></div></header>';
   }
 
   function shell(content, user, role) {
@@ -327,7 +339,7 @@
       '<nav class="mobile-menu-panel ' + (state.mobileMenuOpen ? "open" : "") + '" id="mobile-menu-panel" aria-label="Menu lainnya"><div class="mobile-menu-heading"><h2>Menu lainnya</h2><button class="icon-button" data-action="close-mobile-menu" data-mobile-menu-close aria-label="Tutup menu">' + icon("close") + '</button></div><div class="mobile-menu-grid">' +
       moreItems.map(function (item) {
         return '<button class="mobile-menu-link ' + (routeInfo().name === item[0] ? "active" : "") + '" data-route="' + item[0] + '">' + icon(item[1]) + "<span>" + esc(item[2]) + "</span></button>";
-      }).join("") + "</div></nav>";
+      }).join("") + '<button class="mobile-menu-link mobile-logout" data-action="logout">' + icon("logout") + "<span>Keluar</span></button></div></nav>";
   }
 
   function roleLabel(role) {
@@ -673,6 +685,7 @@
       const data = await fetchDashboardReport(info, filters);
       if (location.hash !== routeKey) return;
       state.result = data || {};
+      readCache.set(pageCacheKey(info, routeKey), { at: Date.now(), value: state.result });
       app.innerHTML = shell(renderPage(info, state.result), state.user, state.user.role);
       bindPageInputs();
     } catch (error) {
@@ -791,6 +804,12 @@
     return DEMO ? demoRequest(action, filters) : request(action, filters, { noCache: true });
   }
 
+  function pageCacheKey(info, routeKey) {
+    const userKey = state.user.email || state.user.id || "";
+    const context = ["dashboard", "reports"].includes(info.name) ? JSON.stringify(dashboardFilters()) : "";
+    return "page:" + userKey + ":" + state.user.role + ":" + routeKey + ":" + context;
+  }
+
   async function fetchForRoute(info) {
     if (DEMO) {
       if (info.name === "dashboard") {
@@ -862,6 +881,7 @@
     const info = routeInfo();
     const routeKey = location.hash;
     state.route = info.name;
+    app.classList.remove("is-refreshing");
     if (DEMO) document.body.insertAdjacentHTML("beforeend", document.querySelector(".demo-banner") ? "" : '<div class="demo-banner">Mode pratinjau — data contoh, tidak tersimpan</div>');
     if (!state.user) {
       app.innerHTML = guestPage();
@@ -871,15 +891,33 @@
     if (["manage-courses", "manage-curriculum", "manage-quizzes", "manage-library"].includes(info.name) && !["admin", "mentor"].includes(state.user.role)) return go("dashboard");
     if (info.name === "manage-showcase" && state.user.role !== "admin") return go("dashboard");
     if (["manage-users", "crm", "settings"].includes(info.name) && state.user.role !== "admin") return go("dashboard");
-    app.innerHTML = shell('<div class="grid grid-2"><div class="skeleton skeleton-card"></div><div class="skeleton skeleton-card"></div><div class="skeleton skeleton-card"></div><div class="skeleton skeleton-card"></div></div>', state.user, state.user.role);
+    const cacheKey = pageCacheKey(info, routeKey);
+    const cachedPage = readCache.get(cacheKey);
+    const hasCachedPage = Boolean(cachedPage);
+    if (hasCachedPage) {
+      state.result = cachedPage.value || {};
+      app.innerHTML = shell(renderPage(info, state.result), state.user, state.user.role);
+      bindPageInputs();
+      if (Date.now() - cachedPage.at < CACHE_TTL) return;
+      app.classList.add("is-refreshing");
+    } else {
+      app.innerHTML = shell('<div class="grid grid-2"><div class="skeleton skeleton-card"></div><div class="skeleton skeleton-card"></div><div class="skeleton skeleton-card"></div><div class="skeleton skeleton-card"></div></div>', state.user, state.user.role);
+    }
     try {
       const data = await fetchForRoute(info);
       if (location.hash !== routeKey) return;
       state.result = data || {};
+      readCache.set(cacheKey, { at: Date.now(), value: state.result });
+      app.classList.remove("is-refreshing");
       app.innerHTML = shell(renderPage(info, state.result), state.user, state.user.role);
       bindPageInputs();
     } catch (error) {
       if (location.hash !== routeKey) return;
+      app.classList.remove("is-refreshing");
+      if (hasCachedPage) {
+        toast("Data belum diperbarui: " + error.message, "warning");
+        return;
+      }
       app.innerHTML = shell(errorState(error, true), state.user, state.user.role);
     }
   }
@@ -1030,6 +1068,23 @@
   async function handleAction(target) {
     const action = target.dataset.action;
     const courseId = target.dataset.course || routeInfo().id;
+    if (action === "toggle-theme") {
+      const nextTheme = currentTheme === "dark" ? "light" : "dark";
+      applyTheme(nextTheme);
+      const button = document.querySelector('[data-action="toggle-theme"]');
+      if (button) {
+        button.innerHTML = icon(nextTheme === "dark" ? "light_mode" : "dark_mode");
+        button.setAttribute("aria-label", nextTheme === "dark" ? "Aktifkan mode terang" : "Aktifkan mode malam");
+        button.title = nextTheme === "dark" ? "Mode terang" : "Mode malam";
+      }
+      try {
+        localStorage.setItem(THEME_KEY, nextTheme);
+      } catch (error) {
+        console.error("Preferensi tema gagal disimpan:", error);
+        toast("Tema berubah, tetapi preferensi tidak dapat disimpan di perangkat ini.", "warning");
+      }
+      return;
+    }
     if (action === "toggle-sidebar" || action === "close-sidebar") {
       state.sidebarOpen = action === "toggle-sidebar" ? !state.sidebarOpen : false;
       const sidebarElement = document.querySelector(".sidebar");
@@ -1044,14 +1099,17 @@
     }
     if (action === "retry") { readCache.clear(); render(); return; }
     if (action === "logout" || action === "signout-google") {
-      try { if (!DEMO && state.token) await request("auth.logout", {}, { noCache: true }); } catch (error) { console.error("Logout backend gagal:", error.message); }
+      const logoutRequest = !DEMO && state.token ? request("auth.logout", {}, { noCache: true }) : null;
       sessionStorage.removeItem(SESSION_KEY);
+      readCache.clear();
       state.user = null;
       state.token = null;
+      state.pendingUser = null;
       state.quizAnswers = {};
       state.quizResult = null;
       go("login");
       render();
+      if (logoutRequest) logoutRequest.catch(function (error) { console.error("Logout backend gagal:", error.message); });
       return;
     }
     if (action === "open-course") { go("course/" + encodeURIComponent(courseId || "c1")); return; }

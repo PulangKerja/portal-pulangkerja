@@ -273,6 +273,7 @@ tbody tr:hover { background: #f8fafc; }
   .topbar { padding: 0 14px; gap: 10px; }
   .topbar-actions { gap: 7px; }
   .user-meta, .role-pill { display: none; }
+  .notification-button { display: none; }
   .page-content { padding: 20px 16px calc(84px + env(safe-area-inset-bottom)); }
   .dashboard-grid, .lesson-layout { grid-template-columns: 1fr; }
   .dashboard-result-count { width: 100%; margin-left: 0; }
@@ -316,6 +317,115 @@ tbody tr:hover { background: #f8fafc; }
   .toast { max-width: none; }
   .chart-bars { height: 130px; }
 }
+#app.is-refreshing::before {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 120;
+  width: 35%;
+  height: 2px;
+  content: "";
+  background: var(--primary);
+  animation: refresh-progress 1s ease-in-out infinite alternate;
+}
+@keyframes refresh-progress { to { transform: translateX(190%); } }
+.sidebar, .topbar, .page-content, .card, .metric-card, .mobile-bottom-nav, .mobile-menu-panel {
+  transition: background-color .18s ease, border-color .18s ease, color .18s ease;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #121118;
+  --surface: #1b1a22;
+  --surface-soft: #17161d;
+  --surface-lilac: #272532;
+  --surface-tint: #343140;
+  --ink: #f3f1f8;
+  --muted: #b2afbe;
+  --outline: #393744;
+  --primary: #a69ce3;
+  --primary-deep: #d0cafa;
+  --primary-soft: #353149;
+  --coral: #ef958a;
+  --peach: #302620;
+  --teal: #73c9a9;
+  --mint: #26352e;
+  --danger: #ff8c91;
+  --danger-soft: #40272b;
+  --warning: #403a27;
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, .28);
+  --shadow-hover: 0 8px 20px rgba(0, 0, 0, .34);
+}
+:root[data-theme="dark"] body { color: var(--ink); background: var(--surface-soft); }
+:root[data-theme="dark"] .sidebar { background: var(--surface); }
+:root[data-theme="dark"] .brand-name,
+:root[data-theme="dark"] .nav-item,
+:root[data-theme="dark"] .icon-button,
+:root[data-theme="dark"] .btn-ghost { color: var(--ink); }
+:root[data-theme="dark"] .nav-item:hover,
+:root[data-theme="dark"] .icon-button:hover,
+:root[data-theme="dark"] .btn-secondary:hover { background: var(--surface-tint); }
+:root[data-theme="dark"] .nav-item.active,
+:root[data-theme="dark"] .mobile-menu-link.active { color: var(--primary-deep); background: var(--primary-soft); }
+:root[data-theme="dark"] .topbar { background: rgba(23, 22, 29, .94); }
+:root[data-theme="dark"] .searchbox input,
+:root[data-theme="dark"] .btn-secondary,
+:root[data-theme="dark"] .filters input,
+:root[data-theme="dark"] .filters select,
+:root[data-theme="dark"] .field input,
+:root[data-theme="dark"] .field select,
+:root[data-theme="dark"] .field textarea,
+:root[data-theme="dark"] .google-button {
+  color: var(--ink);
+  border-color: var(--outline);
+  background: var(--surface);
+}
+:root[data-theme="dark"] .field label,
+:root[data-theme="dark"] .dashboard-filters .field > span { color: var(--muted); }
+:root[data-theme="dark"] .role-pill { color: #10251e; background: #8edbc0; }
+:root[data-theme="dark"] .avatar { color: var(--primary-deep); background: var(--primary-soft); }
+:root[data-theme="dark"] .card,
+:root[data-theme="dark"] .metric-card,
+:root[data-theme="dark"] .table-wrap,
+:root[data-theme="dark"] .auth-card,
+:root[data-theme="dark"] .toast,
+:root[data-theme="dark"] .mobile-bottom-nav,
+:root[data-theme="dark"] .mobile-menu-panel { color: var(--ink); border-color: var(--outline); background: var(--surface); }
+:root[data-theme="dark"] .badge { color: var(--ink); background: var(--surface-tint); }
+:root[data-theme="dark"] .badge-success { color: #b9f4ce; background: #203b2c; }
+:root[data-theme="dark"] .badge-pending { color: #f5dfa1; background: #403821; }
+:root[data-theme="dark"] .badge-error { color: #ffb9bc; background: #46282b; }
+:root[data-theme="dark"] .badge-info { color: #b8d2ff; background: #25354d; }
+:root[data-theme="dark"] .badge-lilac { color: var(--primary-deep); background: var(--primary-soft); }
+:root[data-theme="dark"] .badge-coral { color: #ffc0b8; background: #482d2b; }
+:root[data-theme="dark"] .course-thumb { color: var(--primary-deep); background: linear-gradient(140deg, #302d40, #3c302c); }
+:root[data-theme="dark"] .course-thumb.teal { background: linear-gradient(140deg, #243d35, #25332e); }
+:root[data-theme="dark"] .course-thumb.peach { background: linear-gradient(140deg, #44312b, #393127); }
+:root[data-theme="dark"] .lesson-row,
+:root[data-theme="dark"] .quiz-option,
+:root[data-theme="dark"] .file-card,
+:root[data-theme="dark"] .showcase-submission-row { color: var(--ink); background: var(--surface-lilac); }
+:root[data-theme="dark"] .lesson-row.active,
+:root[data-theme="dark"] .quiz-option.selected { color: var(--primary-deep); background: var(--primary-soft); }
+:root[data-theme="dark"] .skill-card .snippet { color: var(--ink); background: var(--surface-lilac); }
+:root[data-theme="dark"] .table-wrap,
+:root[data-theme="dark"] table { background: var(--surface); }
+:root[data-theme="dark"] th { color: var(--muted); background: var(--surface-lilac); }
+:root[data-theme="dark"] td { border-color: var(--outline); }
+:root[data-theme="dark"] tbody tr:hover { background: var(--surface-lilac); }
+:root[data-theme="dark"] .alert { color: #f1dda5; background: #403a27; }
+:root[data-theme="dark"] .alert-error { color: #ffc1c1; background: #40272b; border-color: #684146; }
+:root[data-theme="dark"] .alert-info { color: #c2d7ff; background: #25354d; }
+:root[data-theme="dark"] .empty-icon,
+:root[data-theme="dark"] .setup-code { color: var(--primary-deep); background: var(--surface-lilac); }
+:root[data-theme="dark"] .skeleton { background: #302e39; }
+:root[data-theme="dark"] .skeleton::after { background: linear-gradient(90deg, transparent, rgba(255,255,255,.09), transparent); }
+:root[data-theme="dark"] .google-button:hover { background: var(--surface-tint); }
+:root[data-theme="dark"] .auth-layout { background: var(--surface-soft); }
+:root[data-theme="dark"] .certificate { background: linear-gradient(135deg, #211f2a, #2d293d); }
+:root[data-theme="dark"] .mobile-bottom-nav { background: rgba(27, 26, 34, .96); }
+:root[data-theme="dark"] .mobile-menu-link { color: var(--ink); border-color: var(--outline); background: var(--surface); }
+.mobile-logout { grid-column: 1 / -1; color: var(--danger); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
