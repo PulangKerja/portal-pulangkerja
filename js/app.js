@@ -21,6 +21,8 @@
     "quiz.detail", "public.catalog", "public.courseDetail"
   ]);
   const SESSION_KEY = "pkdh_session";
+  const USER_KEY = "pkdh_user";
+  const ROUTE_CACHE_PREFIX = "pkdh_route_cache:";
   const THEME_KEY = "pkdh_theme";
   const DEMO_VIDEO_URL = "https://www.youtube-nocookie.com/embed/M7lc1UVf-VE?rel=0";
   let currentTheme = localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
@@ -125,6 +127,87 @@
   function clearReadCache() {
     routeCacheEpoch++;
     readCache.clear();
+    const storageKey = routeCacheStorageKey();
+    if (storageKey) {
+      try {
+        sessionStorage.removeItem(storageKey);
+      } catch (error) {
+        console.warn("Cache halaman sesi gagal dihapus:", error);
+      }
+    }
+  }
+
+  function routeCacheStorageKey(user) {
+    const account = user || state.user;
+    if (!account || !account.email || !account.role) return "";
+    return ROUTE_CACHE_PREFIX + encodeURIComponent(account.email.toLowerCase()) + ":" + account.role;
+  }
+
+  function persistRouteCache() {
+    const storageKey = routeCacheStorageKey();
+    if (!storageKey) return;
+    const now = Date.now();
+    let entries = Array.from(readCache.entries())
+      .filter(function (entry) {
+        return entry[0].indexOf("page:") === 0 &&
+          entry[1] && now - entry[1].at >= 0 && now - entry[1].at < CACHE_TTL;
+      })
+      .sort(function (a, b) { return b[1].at - a[1].at; })
+      .slice(0, 12);
+    try {
+      let serialized = JSON.stringify(entries);
+      while (entries.length && serialized.length > 500000) {
+        entries.pop();
+        serialized = JSON.stringify(entries);
+      }
+      if (entries.length) sessionStorage.setItem(storageKey, serialized);
+      else sessionStorage.removeItem(storageKey);
+    } catch (error) {
+      console.warn("Cache halaman sesi gagal disimpan:", error);
+    }
+  }
+
+  function restoreRouteCache() {
+    const storageKey = routeCacheStorageKey();
+    if (!storageKey) return;
+    try {
+      const entries = JSON.parse(sessionStorage.getItem(storageKey) || "[]");
+      if (!Array.isArray(entries)) throw new Error("Format cache halaman tidak valid.");
+      const now = Date.now();
+      entries.forEach(function (entry) {
+        if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== "string" ||
+            entry[0].indexOf("page:") !== 0 || !entry[1] || typeof entry[1].at !== "number") return;
+        const age = now - entry[1].at;
+        if (age >= 0 && age < CACHE_TTL) readCache.set(entry[0], entry[1]);
+      });
+    } catch (error) {
+      try {
+        sessionStorage.removeItem(storageKey);
+      } catch (storageError) {
+        console.warn("Cache halaman sesi tidak dapat dihapus:", storageError);
+      }
+      console.warn("Cache halaman sesi tidak dapat dipulihkan:", error);
+    }
+  }
+
+  function saveSessionUser(user) {
+    try {
+      sessionStorage.setItem(USER_KEY, JSON.stringify(user));
+    } catch (error) {
+      console.warn("Informasi sesi pengguna gagal disimpan:", error);
+    }
+  }
+
+  function readSessionUser() {
+    try {
+      const user = JSON.parse(sessionStorage.getItem(USER_KEY) || "null");
+      if (!user || !user.email || !["admin", "mentor", "member"].includes(user.role) ||
+          user.status && user.status !== "active") return null;
+      return user;
+    } catch (error) {
+      console.warn("Informasi sesi pengguna tidak dapat dipulihkan:", error);
+      return null;
+    }
   }
 
   function parseResponse(text) {
@@ -756,6 +839,7 @@
       if (location.hash !== routeKey) return;
       state.result = data || {};
       readCache.set(pageCacheKey(info, routeKey), { at: Date.now(), value: state.result });
+      persistRouteCache();
       app.innerHTML = shell(renderPage(info, state.result), state.user, state.user.role);
       bindPageInputs();
     } catch (error) {
@@ -945,7 +1029,10 @@
     if (routeInFlight.has(requestKey)) return routeInFlight.get(requestKey);
     const task = fetchForRoute(info).then(function (data) {
       const value = data || {};
-      if (epoch === routeCacheEpoch) readCache.set(cacheKey, { at: Date.now(), value: value });
+      if (epoch === routeCacheEpoch) {
+        readCache.set(cacheKey, { at: Date.now(), value: value });
+        persistRouteCache();
+      }
       return value;
     }).finally(function () {
       routeInFlight.delete(requestKey);
@@ -1175,6 +1262,7 @@
       state.token = result.token;
       state.user = result.user;
       sessionStorage.setItem(SESSION_KEY, result.token);
+      saveSessionUser(state.user);
       clearReadCache();
       history.replaceState(null, "", location.pathname + location.search + "#/dashboard");
       toast("Berhasil masuk.", "success");
@@ -1185,6 +1273,7 @@
   }
 
   async function boot() {
+    let verifySessionInBackground = false;
     if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
       navigator.serviceWorker.register("./sw.js").catch(function (error) {
         console.error("Service worker gagal didaftarkan:", error);
@@ -1195,19 +1284,26 @@
       state.deferredInstallPrompt = event;
     });
     if (!DEMO && GAS_URL) {
+      state.googleClientId = GOOGLE_CLIENT_ID || "";
       try {
-        const config = await request("auth.config", {}, { noCache: true });
-        state.googleClientId = config.googleClientId || "";
         if (state.token) {
-          try {
+          const cachedUser = readSessionUser();
+          if (cachedUser) {
+            state.user = cachedUser;
+            restoreRouteCache();
+            verifySessionInBackground = true;
+          } else {
             const auth = await request("auth.me", {}, { noCache: true });
             state.user = auth.user || auth;
-            if (state.user.status && state.user.status !== "active") state.user = null;
-          } catch (error) {
-            sessionStorage.removeItem(SESSION_KEY);
-            state.token = null;
-            state.user = null;
-            state.configError = error.message;
+            if (state.user.status && state.user.status !== "active") {
+              sessionStorage.removeItem(SESSION_KEY);
+              sessionStorage.removeItem(USER_KEY);
+              state.token = null;
+              state.user = null;
+            } else {
+              saveSessionUser(state.user);
+              restoreRouteCache();
+            }
           }
         }
         if (state.googleClientId && !window.google) {
@@ -1220,6 +1316,10 @@
           document.head.appendChild(script);
         }
       } catch (error) {
+        sessionStorage.removeItem(SESSION_KEY);
+        sessionStorage.removeItem(USER_KEY);
+        state.token = null;
+        state.user = null;
         state.configError = error.message;
       }
     } else if (!DEMO) {
@@ -1228,6 +1328,52 @@
     window.addEventListener("hashchange", render);
     render();
     initGoogleButton();
+    if (verifySessionInBackground && state.token) {
+      const token = state.token;
+      request("auth.me", {}, { noCache: true }).then(function (auth) {
+        if (state.token !== token) return;
+        const verifiedUser = auth.user || auth;
+        if (!verifiedUser.email || verifiedUser.status && verifiedUser.status !== "active") {
+          sessionStorage.removeItem(SESSION_KEY);
+          sessionStorage.removeItem(USER_KEY);
+          clearReadCache();
+          state.token = null;
+          state.user = null;
+          render();
+          return;
+        }
+        const previousUser = state.user;
+        state.user = verifiedUser;
+        saveSessionUser(verifiedUser);
+        if (previousUser.email !== verifiedUser.email || previousUser.role !== verifiedUser.role) {
+          const previousCacheKey = routeCacheStorageKey(previousUser);
+          if (previousCacheKey && previousCacheKey !== routeCacheStorageKey(verifiedUser)) {
+            try {
+              sessionStorage.removeItem(previousCacheKey);
+            } catch (storageError) {
+              console.warn("Cache halaman sesi sebelumnya gagal dihapus:", storageError);
+            }
+          }
+          clearReadCache();
+          render();
+        } else if (previousUser.name !== verifiedUser.name || previousUser.status !== verifiedUser.status) {
+          render();
+        }
+      }).catch(function (error) {
+        if (state.token !== token) return;
+        if (error.code === "UNAUTHENTICATED" || error.code === "ACCOUNT_INACTIVE" || error.code === "FORBIDDEN") {
+          sessionStorage.removeItem(SESSION_KEY);
+          sessionStorage.removeItem(USER_KEY);
+          clearReadCache();
+          state.token = null;
+          state.user = null;
+          render();
+          return;
+        }
+        console.warn("Sesi ditampilkan dari cache; verifikasi tertunda:", error.message);
+        toast("Koneksi lambat; sesi akan diverifikasi kembali saat koneksi pulih.", "warning");
+      });
+    }
   }
 
   async function handleAction(target) {
@@ -1266,6 +1412,7 @@
     if (action === "logout" || action === "signout-google") {
       const logoutRequest = !DEMO && state.token ? request("auth.logout", {}, { noCache: true }) : null;
       sessionStorage.removeItem(SESSION_KEY);
+      sessionStorage.removeItem(USER_KEY);
       clearReadCache();
       state.user = null;
       state.token = null;
