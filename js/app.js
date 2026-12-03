@@ -1935,3 +1935,24 @@
       return;
     }
     if (event.target.id === "report-range" || event.target.id === "report-level") {
+      const previous = dashboardFilters();
+      if (event.target.id === "report-range") state.dashboardRangeDays = Number(event.target.value);
+      else state.dashboardLevel = event.target.value;
+      reloadDashboardReport(previous);
+    }
+  });
+
+  document.addEventListener("click", function (event) {
+    const index = event.target.closest("[data-question-index]");
+    if (index) {
+      const question = app.querySelector('[data-question-card="' + Number(index.dataset.questionIndex) + '"]');
+      if (question) question.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  });
+
+  window.addEventListener("beforeunload", function () {
+    clearReadCache();
+  });
+
+  boot();
+})();
