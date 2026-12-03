@@ -248,6 +248,21 @@
       item.status = data.status;
       return Promise.resolve({ message: data.status === "published" ? "Karya disetujui dan tampil di Showcase." : "Karya ditolak." });
     }
+    if (action === "admin.user.create") {
+      const email = String(data.email || "").trim().toLowerCase();
+      const name = String(data.name || "").trim();
+      if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return Promise.reject(apiError("Masukkan alamat email yang valid.", "VALIDATION"));
+      if (name.length > 100) return Promise.reject(apiError("Nama maksimal 100 karakter.", "VALIDATION"));
+      if (demo.users.some(function (item) { return String(item.email || "").toLowerCase() === email; })) return Promise.reject(apiError("Email tersebut sudah terdaftar.", "DUPLICATE_EMAIL"));
+      demo.users.unshift({ name: name || email.split("@")[0], email: email, role: "member", status: "active" });
+      return Promise.resolve({ message: "Member berhasil ditambahkan dan langsung aktif. Perubahan ini hanya simulasi lokal." });
+    }
+    if (action === "admin.user.update") {
+      const target = demo.users.find(function (item) { return String(item.email || "").toLowerCase() === String(data.email || "").toLowerCase(); });
+      if (!target) return Promise.reject(apiError("Pengguna tidak ditemukan."));
+      if (data.status !== undefined) target.status = String(data.status).toLowerCase() === "active" ? "active" : data.status;
+      return Promise.resolve({ message: "Status akun diperbarui dalam simulasi lokal." });
+    }
     if (action === "admin.course.curriculum") {
       const course = demo.courses.find(function (item) { return item.id === data.courseId; }) || demo.courses[0];
       return Promise.resolve({
@@ -276,7 +291,7 @@
     if (action === "admin.users") return Promise.resolve({ users: demo.users });
     if (action === "notifications.settings") return Promise.resolve({ whatsappConfigured: false, whatsappEnabled: false, emailEnabled: false, events: [] });
     if (action === "crm.contacts") return Promise.resolve({ contacts: [], queue: [] });
-    if (/^(member\.progress\.save|member\.enroll|auth\.logout|admin\.course\.save|admin\.module\.save|admin\.lesson\.save|admin\.material\.save|admin\.quiz\.save|admin\.user\.update|admin\.library\.save|library\.save|crm\.contact\.save|notifications\.settings\.save|notifications\.campaign\.create|notifications\.campaign\.stop)$/.test(action)) {
+    if (/^(member\.progress\.save|member\.enroll|auth\.logout|admin\.course\.save|admin\.module\.save|admin\.lesson\.save|admin\.material\.save|admin\.quiz\.save|admin\.library\.save|library\.save|crm\.contact\.save|notifications\.settings\.save|notifications\.campaign\.create|notifications\.campaign\.stop)$/.test(action)) {
       return Promise.resolve({ message: "Tindakan ini hanya simulasi lokal; perubahan tidak disimpan." });
     }
     throw apiError("Aksi belum tersedia pada mode pratinjau.", "DEMO_ACTION");
@@ -763,10 +778,16 @@
         }).join("") + "</tbody></table></div></div>" : '<div class="card">' + emptyState("Belum ada kelas", "Buat kelas pertama untuk mulai menyusun kurikulum.", null) + "</div>");
     }
     const users = Array.isArray(data.users) ? data.users : [];
-    return pageHeading("Pengguna & Persetujuan", "Atur peran, status akun, dan akses kelas.") +
+    return pageHeading("Pengguna & Persetujuan", "Atur peran, status akun, dan akses kelas.", '<button class="btn btn-primary" data-action="new-user">' + icon("add") + "Tambah Member</button>") +
       (users.length ? '<div class="card"><div class="table-wrap"><table><thead><tr><th>Pengguna</th><th>Email</th><th>Peran</th><th>Status</th><th>Aksi</th></tr></thead><tbody>' + users.map(function (user) {
-        return "<tr><td><strong>" + esc(user.name || user.nama) + "</strong></td><td>" + esc(user.email) + "</td><td>" + esc(user.role) + "</td><td>" + badge(user.status || "Menunggu", user.status === "Aktif" ? "success" : "pending") + '</td><td><button class="btn btn-secondary btn-sm" data-action="approve-user" data-email="' + esc(user.email) + '">Aktifkan</button></td></tr>';
-      }).join("") + "</tbody></table></div></div>" : '<div class="card">' + emptyState("Belum ada pengguna", "Pengguna yang mendaftar akan tampil di sini.", null) + "</div>");
+        const status = String(user.status || "pending").toLowerCase();
+        const statusLabel = status === "active" || status === "aktif" ? "Aktif" : status === "pending" || status === "menunggu" ? "Menunggu" : status === "suspended" ? "Ditangguhkan" : user.status || "—";
+        const statusVariant = status === "active" || status === "aktif" ? "success" : status === "pending" || status === "menunggu" ? "pending" : "";
+        const action = status === "pending" || status === "menunggu"
+          ? '<button class="btn btn-secondary btn-sm" data-action="approve-user" data-email="' + esc(user.email) + '">Aktifkan</button>'
+          : '<span class="muted">—</span>';
+        return "<tr><td><strong>" + esc(user.name || user.nama) + "</strong></td><td>" + esc(user.email) + "</td><td>" + esc(user.role) + "</td><td>" + badge(statusLabel, statusVariant) + "</td><td>" + action + "</td></tr>";
+      }).join("") + "</tbody></table></div></div>" : '<div class="card">' + emptyState("Belum ada pengguna", "Tambahkan member baru atau tunggu pengguna mendaftar.", null) + "</div>");
   }
 
   function quizManagementPage(data) {
@@ -1333,6 +1354,7 @@
       } catch (error) { toast(error.message, "error"); }
       return;
     }
+    if (action === "new-user") { showUserForm(); return; }
     if (action === "new-showcase") { showShowcaseForm(); return; }
     if (action === "review-showcase") {
       const status = target.dataset.status;
@@ -1424,6 +1446,32 @@
         toast(result.message || "Karya dikirim untuk ditinjau admin.", "success");
         go("showcase");
       } catch (error) { toast(error.message, "error"); button.disabled = false; }
+    });
+  }
+
+  function showUserForm() {
+    const content = '<div class="page-heading"><div><button class="btn btn-ghost btn-sm" data-route="manage-users">' + icon("arrow_back") + "Kembali ke Pengguna</button><p class=\"eyebrow\" style=\"margin-top:12px\">Pengguna & Persetujuan</p><h1>Tambah Member</h1><p>Member akan langsung aktif dan dapat masuk memakai akun Google dengan email ini.</p></div></div>" +
+      '<form class="card" id="user-form"><div class="form-grid"><div class="field wide"><label for="user-name">Nama <span class="muted">(opsional)</span></label><input id="user-name" name="name" maxlength="100" autocomplete="name" placeholder="Nama member"></div>' +
+      '<div class="field wide"><label for="user-email">Email Google</label><input id="user-email" name="email" type="email" required maxlength="254" autocomplete="email" autocapitalize="none" placeholder="nama@email.com"><span class="caption">Gunakan alamat email Google yang akan dipakai member untuk login.</span></div></div>' +
+      '<div class="form-actions"><button class="btn btn-secondary" type="button" data-route="manage-users">Batal</button><button class="btn btn-primary" type="submit">' + icon("person_add") + "Tambah Member Aktif</button></div></form>";
+    app.innerHTML = shell(content, state.user, state.user.role);
+    const form = app.querySelector("#user-form");
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const values = new FormData(form);
+      const email = String(values.get("email") || "").trim().toLowerCase();
+      const name = String(values.get("name") || "").trim();
+      const button = form.querySelector('[type="submit"]');
+      button.disabled = true;
+      try {
+        const result = await request("admin.user.create", { email: email, name: name }, { noCache: true });
+        clearReadCache();
+        toast(result.message || "Member berhasil ditambahkan dan langsung aktif.", "success");
+        go("manage-users");
+      } catch (error) {
+        toast(error.message, "error");
+        button.disabled = false;
+      }
     });
   }
 
