@@ -856,9 +856,12 @@
   function managementPage(data, kind) {
     if (kind === "manage-courses") {
       const courses = Array.isArray(data.courses) ? data.courses : [];
-      return pageHeading("Manajemen Kelas", "Kelola katalog, tingkat, mentor, dan publikasi kelas.", '<button class="btn btn-primary" data-action="new-course">' + icon("add") + 'Tambah Kelas</button>') +
+      return pageHeading("Manajemen Kelas", "Kelola katalog, tingkat, mentor, dan publikasi kelas. Arsipkan kelas untuk menyembunyikannya dari member tanpa menghapus riwayat.", '<button class="btn btn-primary" data-action="new-course">' + icon("add") + 'Tambah Kelas</button>') +
         (courses.length ? '<div class="card"><div class="table-wrap"><table><thead><tr><th>Nama Kelas</th><th>Tingkat</th><th>Mentor</th><th>Pelajaran</th><th>Status</th><th>Aksi</th></tr></thead><tbody>' + courses.map(function (course) {
-          return "<tr><td><strong>" + esc(course.title) + "</strong></td><td>" + esc(course.level) + "</td><td>" + esc(course.mentor || "—") + "</td><td>" + esc(course.lessonCount || 0) + "</td><td>" + badge(course.status || "Draft", course.status === "Aktif" ? "success" : "") + '</td><td><div class="heading-actions"><button class="btn btn-secondary btn-sm" data-action="edit-course" data-course="' + esc(course.id) + '">Edit</button><button class="btn btn-secondary btn-sm" data-action="edit-curriculum" data-course="' + esc(course.id) + '">Kurikulum</button></div></td></tr>';
+          const archiveAction = state.user.role === "admin" && course.status !== "Diarsipkan"
+            ? '<button class="btn btn-ghost btn-sm" data-action="archive-course" data-course="' + esc(course.id) + '" aria-label="Arsipkan ' + esc(course.title) + '">' + icon("archive") + 'Arsipkan</button>'
+            : "";
+          return "<tr><td><strong>" + esc(course.title) + "</strong></td><td>" + esc(course.level) + "</td><td>" + esc(course.mentor || "—") + "</td><td>" + esc(course.lessonCount || 0) + "</td><td>" + badge(course.status || "Draft", course.status === "Aktif" ? "success" : "") + '</td><td><div class="heading-actions"><button class="btn btn-secondary btn-sm" data-action="edit-course" data-course="' + esc(course.id) + '">Edit</button><button class="btn btn-secondary btn-sm" data-action="edit-curriculum" data-course="' + esc(course.id) + '">Kurikulum</button>' + archiveAction + '</div></td></tr>';
         }).join("") + "</tbody></table></div></div>" : '<div class="card">' + emptyState("Belum ada kelas", "Buat kelas pertama untuk mulai menyusun kurikulum.", null) + "</div>");
     }
     const users = Array.isArray(data.users) ? data.users : [];
@@ -1517,6 +1520,23 @@
     }
     if (action === "new-course") { showCourseForm(); return; }
     if (action === "edit-course") { showCourseForm(target.dataset.course); return; }
+    if (action === "archive-course") {
+      if (state.user.role !== "admin") return toast("Hanya admin yang dapat mengarsipkan kelas.", "error");
+      const course = (state.result.courses || []).find(function (item) { return item.id === target.dataset.course; });
+      if (!course) return toast("Kelas tidak ditemukan. Muat ulang daftar kelas lalu coba lagi.", "error");
+      if (!window.confirm('Arsipkan kelas "' + course.title + '"? Kelas tidak akan muncul di katalog member, tetapi enrollment, progres, kuis, dan sertifikat tetap disimpan. Anda dapat mengaktifkannya kembali melalui Edit.')) return;
+      target.disabled = true;
+      try {
+        const result = await request("admin.course.archive", { courseId: course.id }, { noCache: true });
+        clearReadCache();
+        toast(result.message || "Kelas berhasil diarsipkan.", "success");
+        render();
+      } catch (error) {
+        toast(error.message, "error");
+        target.disabled = false;
+      }
+      return;
+    }
     if (action === "edit-curriculum") { go("manage-curriculum/" + encodeURIComponent(target.dataset.course)); return; }
     if (action === "new-module") { showModuleForm(courseId); return; }
     if (action === "edit-module") { showModuleForm(courseId, target.dataset.module); return; }
@@ -1624,8 +1644,9 @@
 
   async function showCourseForm(courseId) {
     const course = (state.result.courses || []).find(function (item) { return item.id === courseId; }) || {};
+    const archivedStatusOption = course.status === "Diarsipkan" ? "<option>Diarsipkan</option>" : "";
     const content = '<div class="page-heading"><div><button class="btn btn-ghost btn-sm" data-route="manage-courses">' + icon("arrow_back") + "Kembali</button><p class=\"eyebrow\" style=\"margin-top:12px\">Manajemen kelas</p><h1>" + (courseId ? "Edit Kelas" : "Tambah Kelas") + '</h1><p>Informasi kelas dan tingkat pembelajaran.</p></div></div>' +
-      '<form class="card" id="course-form"><div class="form-grid"><div class="field wide"><label for="course-title">Nama kelas</label><input id="course-title" name="title" required maxlength="120" value="' + esc(course.title || "") + '"></div><div class="field"><label for="course-level">Tingkat</label><select id="course-level" name="level" required><option>Pemula</option><option>Menengah</option><option>Tingkat Lanjut</option></select></div><div class="field"><label for="course-status">Status publikasi</label><select id="course-status" name="status"><option>Draft</option><option>Aktif</option></select></div><div class="field wide"><label for="course-description">Deskripsi</label><textarea id="course-description" name="description" maxlength="1000">' + esc(course.description || "") + '</textarea></div></div><div class="form-actions"><button type="button" class="btn btn-secondary" data-route="manage-courses">Batal</button><button class="btn btn-primary" type="submit">Simpan Kelas</button></div></form>';
+      '<form class="card" id="course-form"><div class="form-grid"><div class="field wide"><label for="course-title">Nama kelas</label><input id="course-title" name="title" required maxlength="120" value="' + esc(course.title || "") + '"></div><div class="field"><label for="course-level">Tingkat</label><select id="course-level" name="level" required><option>Pemula</option><option>Menengah</option><option>Tingkat Lanjut</option></select></div><div class="field"><label for="course-status">Status publikasi</label><select id="course-status" name="status"><option>Draft</option><option>Aktif</option>' + archivedStatusOption + '</select></div><div class="field wide"><label for="course-description">Deskripsi</label><textarea id="course-description" name="description" maxlength="1000">' + esc(course.description || "") + '</textarea></div></div><div class="form-actions"><button type="button" class="btn btn-secondary" data-route="manage-courses">Batal</button><button class="btn btn-primary" type="submit">Simpan Kelas</button></div></form>';
     app.innerHTML = shell(content, state.user, state.user.role);
     const form = document.getElementById("course-form");
     if (course.level) form.elements.level.value = course.level;
@@ -1914,24 +1935,3 @@
       return;
     }
     if (event.target.id === "report-range" || event.target.id === "report-level") {
-      const previous = dashboardFilters();
-      if (event.target.id === "report-range") state.dashboardRangeDays = Number(event.target.value);
-      else state.dashboardLevel = event.target.value;
-      reloadDashboardReport(previous);
-    }
-  });
-
-  document.addEventListener("click", function (event) {
-    const index = event.target.closest("[data-question-index]");
-    if (index) {
-      const question = app.querySelector('[data-question-card="' + Number(index.dataset.questionIndex) + '"]');
-      if (question) question.scrollIntoView({ behavior: "smooth", block: "center" });
-    }
-  });
-
-  window.addEventListener("beforeunload", function () {
-    clearReadCache();
-  });
-
-  boot();
-})();
