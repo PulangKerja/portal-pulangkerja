@@ -18,7 +18,7 @@
   const DEMO_SHEETS_READ_ACTIONS = new Set([
     "member.dashboard", "member.courses", "member.courseDetail", "member.course",
     "member.certificates", "member.showcase", "library.list", "library.detail",
-    "quiz.detail", "public.catalog", "public.courseDetail"
+    "quiz.detail", "public.catalog", "public.courseDetail", "announcements.list"
   ]);
   const SESSION_KEY = "pkdh_session";
   const USER_KEY = "pkdh_user";
@@ -41,7 +41,8 @@
     sidebarOpen: false,
     mobileMenuOpen: false,
     dashboardRangeDays: 30,
-    dashboardLevel: ""
+    dashboardLevel: "",
+    courseStatusFilter: "active"
   };
 
   function applyTheme(theme) {
@@ -79,6 +80,9 @@
       { id: "w1", title: "Dashboard Inventaris UMKM", description: "Aplikasi pencatatan stok dan laporan penjualan harian untuk usaha kecil.", demoUrl: "https://example.com/inventaris", sourceUrl: "", author: "Budi Santoso", status: "published", submittedAt: "2026-11-18T08:00:00.000Z" },
       { id: "w2", title: "Landing Page Kelas Bahasa", description: "Halaman pendaftaran sederhana dengan jadwal kelas dan formulir minat.", demoUrl: "https://example.com/kelas-bahasa", sourceUrl: "https://github.com/example/kelas-bahasa", author: "Siti Rahma", status: "published", submittedAt: "2026-11-20T08:00:00.000Z" },
       { id: "w3", title: "Pencatat Kebiasaan Belajar", description: "Web app ringan untuk merencanakan sesi belajar dan memantau konsistensi.", demoUrl: "https://example.com/belajar", sourceUrl: "", author: "Tania Larasati", status: "pending", submittedAt: "2026-11-22T08:00:00.000Z", email: "tania@example.test" }
+    ],
+    announcements: [
+      { id: "a1", title: "Selamat datang di ruang belajar", body: "Jelajahi kelas yang tersedia dan lanjutkan belajar dari progres terakhir Anda.", audience: "all", publishedAt: new Date().toISOString(), publishedBy: "admin@example.test" }
     ],
     lessons: [
       { id: "l1", title: "Pengantar Apps Script & Spreadsheet", duration: "12 menit", completed: true, videoUrl: DEMO_VIDEO_URL },
@@ -368,6 +372,42 @@
       return Promise.resolve({ result: { score: score, passed: score >= demo.quiz.passingScore, correct: correct, total: demo.quiz.questions.length, passingScore: demo.quiz.passingScore } });
     }
     if (action === "member.certificates") return Promise.resolve({ certificates: [{ id: "cert1", courseTitle: "Dasar Pemrograman Web & Automasi No-Code", issuedAt: "24 Mei 2026", code: "PKDH-2026-001", url: "" }] });
+    if (action === "announcements.list") {
+      const role = state.user && state.user.role || "member";
+      return Promise.resolve({
+        announcements: demo.announcements.filter(function (item) {
+          return item.audience === "all" || item.audience === role;
+        })
+      });
+    }
+    if (action === "announcements.save") {
+      const title = String(data.title || "").trim();
+      const body = String(data.body || "").trim();
+      const audience = String(data.audience || "all");
+      if (!title || title.length > 120 || !body || body.length > 3000 ||
+          ["all", "member", "mentor"].indexOf(audience) === -1) {
+        return Promise.reject(apiError("Periksa judul, isi, dan sasaran pengumuman.", "VALIDATION"));
+      }
+      demo.announcements.unshift({
+        id: "a" + Date.now(),
+        title: title,
+        body: body,
+        audience: audience,
+        publishedAt: new Date().toISOString(),
+        publishedBy: state.user.email
+      });
+      return Promise.resolve({ message: "Pengumuman diterbitkan dalam simulasi lokal." });
+    }
+    if (action === "admin.course.archive" || action === "admin.course.restore") {
+      const course = demo.courses.find(function (item) { return item.id === data.courseId; });
+      if (!course) return Promise.reject(apiError("Kelas tidak ditemukan.", "NOT_FOUND"));
+      if (action === "admin.course.archive") {
+        course.status = "Diarsipkan";
+        return Promise.resolve({ message: "Kelas berhasil diarsipkan dalam simulasi lokal." });
+      }
+      course.status = "Draft";
+      return Promise.resolve({ message: "Kelas dipulihkan sebagai Draft dalam simulasi lokal." });
+    }
     if (action === "admin.courses") return Promise.resolve({ courses: demo.courses });
     if (action === "admin.quizzes") return Promise.resolve({ quizzes: [{ id: "q1", courseId: "c1", courseTitle: demo.courses[0].title, title: demo.quiz.title, passingScore: 80, questionCount: 3, status: "Aktif" }], courses: demo.courses });
     if (action === "admin.library") return Promise.resolve({ items: demo.library.map(function (item) { return Object.assign({}, item, { status: "Aktif" }); }) });
@@ -420,7 +460,10 @@
       ["showcase", "web", "Showcase"],
       ["catalog", "grid_view", "Katalog Kelas"],
       ["library", "terminal", "Skill & Prompt"],
-      ["certificates", "verified", "Sertifikat"]
+      ["certificates", "verified", "Sertifikat"],
+      ["announcements", "campaign", "Notifikasi & Pengumuman"],
+      ["profile", "account_circle", "Profil & Preferensi"],
+      ["help", "help", "Pusat Bantuan"]
     ];
     if (role === "admin" || role === "mentor") {
       base.push(["reports", "insights", "Laporan & Progres"]);
@@ -440,8 +483,9 @@
   function sidebar(role) {
     const active = routeInfo().name;
     const links = getNav(role);
-    const primary = links.filter(function (item) { return !["reports", "manage-courses", "manage-showcase", "manage-users", "crm", "settings"].includes(item[0]); });
-    const admin = links.filter(function (item) { return ["reports", "manage-courses", "manage-showcase", "manage-users", "crm"].includes(item[0]); });
+    const adminRoutes = ["reports", "manage-courses", "manage-quizzes", "manage-library", "manage-showcase", "manage-users", "crm"];
+    const primary = links.filter(function (item) { return !adminRoutes.concat(["settings"]).includes(item[0]); });
+    const admin = links.filter(function (item) { return adminRoutes.includes(item[0]); });
     const settings = links.find(function (item) { return item[0] === "settings"; });
     function renderLinks(items) {
       return items.map(function (item) {
@@ -466,7 +510,7 @@
       ? '<a class="btn btn-secondary btn-sm view-member-link" href="' + esc(memberPreviewUrl()) + '" target="_blank" rel="noopener noreferrer" aria-label="Pratinjau Member di tab baru, data contoh dibaca dari Sheets" title="Pratinjau Member dari Sheets, hanya-baca">' + icon("visibility") + '<span class="view-member-label">View Member</span></a>'
       : "";
     return '<header class="topbar"><div class="topbar-left"><button class="icon-button mobile-menu" data-action="toggle-sidebar" aria-label="Buka menu">' + icon("menu") + '</button>' + search + '</div>' +
-      '<div class="topbar-actions"><span class="role-pill">' + esc(roleLabel(role)) + '</span>' + memberPreview + '<button class="icon-button theme-toggle" data-action="toggle-theme" aria-label="' + (currentTheme === "dark" ? "Aktifkan mode terang" : "Aktifkan mode malam") + '" title="' + (currentTheme === "dark" ? "Mode terang" : "Mode malam") + '">' + icon(currentTheme === "dark" ? "light_mode" : "dark_mode") + '</button><button class="icon-button notification-button" aria-label="Notifikasi">' + icon("notifications") + '</button><button class="icon-button logout-button" data-action="logout" aria-label="Keluar" title="Keluar">' + icon("logout") + '</button><div class="user-chip"><div class="avatar">' + esc(initials(name)) + '</div><div class="user-meta"><strong>' + esc(name) + '</strong><small>' + esc(roleLabel(role)) + '</small></div></div></div></header>';
+      '<div class="topbar-actions"><span class="role-pill">' + esc(roleLabel(role)) + '</span>' + memberPreview + '<button class="icon-button theme-toggle" data-action="toggle-theme" aria-pressed="' + (currentTheme === "dark") + '" aria-label="' + (currentTheme === "dark" ? "Aktifkan mode terang" : "Aktifkan mode malam") + '" title="' + (currentTheme === "dark" ? "Mode terang" : "Mode malam") + '">' + icon(currentTheme === "dark" ? "light_mode" : "dark_mode") + '</button><button class="icon-button notification-button" data-route="announcements" aria-label="Notifikasi & Pengumuman" title="Notifikasi & Pengumuman">' + icon("notifications") + '</button><button class="icon-button logout-button" data-action="logout" aria-label="Keluar" title="Keluar">' + icon("logout") + '</button><div class="user-chip"><div class="avatar">' + esc(initials(name)) + '</div><div class="user-meta"><strong>' + esc(name) + '</strong><small>' + esc(roleLabel(role)) + '</small></div></div></div></header>';
   }
 
   function memberPreviewUrl() {
@@ -856,13 +900,28 @@
   function managementPage(data, kind) {
     if (kind === "manage-courses") {
       const courses = Array.isArray(data.courses) ? data.courses : [];
+      const archivedCourses = courses.filter(function (course) { return course.status === "Diarsipkan"; });
+      const activeCourses = courses.filter(function (course) { return course.status !== "Diarsipkan"; });
+      const isAdmin = state.user.role === "admin";
+      const showingArchived = isAdmin && state.courseStatusFilter === "archived";
+      const visibleCourses = isAdmin ? (showingArchived ? archivedCourses : activeCourses) : activeCourses;
+      const filters = isAdmin
+        ? '<div class="filter-tabs" role="group" aria-label="Filter status kelas"><button type="button" class="filter-tab ' + (!showingArchived ? "active" : "") + '" data-course-filter="active" aria-pressed="' + !showingArchived + '">Kelas Aktif & Draft <span>' + activeCourses.length + '</span></button><button type="button" class="filter-tab ' + (showingArchived ? "active" : "") + '" data-course-filter="archived" aria-pressed="' + showingArchived + '">Diarsipkan <span>' + archivedCourses.length + '</span></button></div>'
+        : "";
+      const emptyContent = showingArchived
+        ? emptyState("Arsip masih kosong", "Kelas yang diarsipkan akan muncul di sini dan dapat dipulihkan sebagai Draft.", null)
+        : emptyState("Belum ada kelas", "Buat kelas pertama untuk mulai menyusun kurikulum.", null);
       return pageHeading("Manajemen Kelas", "Kelola katalog, tingkat, mentor, dan publikasi kelas. Arsipkan kelas untuk menyembunyikannya dari member tanpa menghapus riwayat.", '<button class="btn btn-primary" data-action="new-course">' + icon("add") + 'Tambah Kelas</button>') +
-        (courses.length ? '<div class="card"><div class="table-wrap"><table><thead><tr><th>Nama Kelas</th><th>Tingkat</th><th>Mentor</th><th>Pelajaran</th><th>Status</th><th>Aksi</th></tr></thead><tbody>' + courses.map(function (course) {
-          const archiveAction = state.user.role === "admin" && course.status !== "Diarsipkan"
-            ? '<button class="btn btn-ghost btn-sm" data-action="archive-course" data-course="' + esc(course.id) + '" aria-label="Arsipkan ' + esc(course.title) + '">' + icon("archive") + 'Arsipkan</button>'
+        filters +
+        (visibleCourses.length ? '<div class="card"><div class="table-wrap"><table><thead><tr><th>Nama Kelas</th><th>Tingkat</th><th>Mentor</th><th>Pelajaran</th><th>Status</th><th>Aksi</th></tr></thead><tbody>' + visibleCourses.map(function (course) {
+          const archived = course.status === "Diarsipkan";
+          const archiveAction = isAdmin
+            ? archived
+              ? '<button class="btn btn-secondary btn-sm" data-action="restore-course" data-course="' + esc(course.id) + '" aria-label="Pulihkan ' + esc(course.title) + '">' + icon("unarchive") + 'Pulihkan</button>'
+              : '<button class="btn btn-ghost btn-sm" data-action="archive-course" data-course="' + esc(course.id) + '" aria-label="Arsipkan ' + esc(course.title) + '">' + icon("archive") + 'Arsipkan</button>'
             : "";
           return "<tr><td><strong>" + esc(course.title) + "</strong></td><td>" + esc(course.level) + "</td><td>" + esc(course.mentor || "—") + "</td><td>" + esc(course.lessonCount || 0) + "</td><td>" + badge(course.status || "Draft", course.status === "Aktif" ? "success" : "") + '</td><td><div class="heading-actions"><button class="btn btn-secondary btn-sm" data-action="edit-course" data-course="' + esc(course.id) + '">Edit</button><button class="btn btn-secondary btn-sm" data-action="edit-curriculum" data-course="' + esc(course.id) + '">Kurikulum</button>' + archiveAction + '</div></td></tr>';
-        }).join("") + "</tbody></table></div></div>" : '<div class="card">' + emptyState("Belum ada kelas", "Buat kelas pertama untuk mulai menyusun kurikulum.", null) + "</div>");
+        }).join("") + "</tbody></table></div></div>" : '<div class="card">' + emptyContent + "</div>");
     }
     const users = Array.isArray(data.users) ? data.users : [];
     return pageHeading("Pengguna & Persetujuan", "Atur peran, status akun, dan akses kelas.", '<button class="btn btn-primary" data-action="new-user">' + icon("add") + "Tambah Member</button>") +
@@ -936,11 +995,58 @@
   function settingsPage(data) {
     const enabled = !!(data && data.whatsappEnabled);
     const emailEnabled = !!(data && data.emailEnabled);
-    return pageHeading("Pengaturan Aplikasi", "Preferensi notifikasi dan konfigurasi yang aman.") +
+    return pageHeading("Pengaturan Notifikasi", "Kelola kanal pengiriman notifikasi aplikasi.") +
       '<form class="card" id="notification-settings-form"><div class="card-head"><div><h2>Preferensi Notifikasi</h2><p class="caption">Token Fonnte hanya disimpan di Script Properties dan tidak ditampilkan.</p></div></div>' +
       '<label class="quiz-option"><input type="checkbox" name="emailEnabled" ' + (emailEnabled ? "checked" : "") + '><span><strong>Email</strong><br><span class="caption">Kirim notifikasi transaksi melalui Gmail.</span></span></label>' +
       '<label class="quiz-option" style="margin-top:10px"><input type="checkbox" name="whatsappEnabled" ' + (enabled ? "checked" : "") + ' ' + (!(data && data.whatsappConfigured) ? "disabled" : "") + '><span><strong>WhatsApp</strong><br><span class="caption">' + ((data && data.whatsappConfigured) ? "Fonnte terkonfigurasi." : "Nonaktif sampai pemilik mengatur token Fonnte di Script Properties.") + '</span></span></label>' +
       '<div class="form-actions"><button class="btn btn-secondary" type="button" data-action="refresh-settings">Muat Ulang</button><button class="btn btn-primary" type="submit">Simpan Preferensi</button></div></form>';
+  }
+
+  function announcementsPage(data) {
+    const announcements = Array.isArray(data.announcements) ? data.announcements : [];
+    const isAdmin = state.user.role === "admin";
+    function audienceLabel(audience) {
+      return audience === "member" ? "Member" : audience === "mentor" ? "Mentor" : "Semua pengguna";
+    }
+    function publishedDate(value) {
+      const date = new Date(value);
+      return isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat("id-ID", { dateStyle: "medium" }).format(date);
+    }
+    const announcementList = announcements.length
+      ? '<div class="announcement-list">' + announcements.map(function (item) {
+        return '<article class="card announcement-card"><div class="card-head"><div><p class="eyebrow">' + esc(audienceLabel(item.audience)) + '</p><h2>' + esc(item.title) + '</h2></div><span class="caption">' + esc(publishedDate(item.publishedAt)) + '</span></div><p class="announcement-body">' + esc(item.body) + '</p></article>';
+      }).join("") + "</div>"
+      : '<div class="card">' + emptyState("Belum ada pengumuman", "Pengumuman penting dari pengelola akan tampil di sini.", null) + "</div>";
+    const form = isAdmin
+      ? '<aside class="card"><div class="card-head"><div><h2>Buat pengumuman</h2><p class="caption">Pengumuman langsung diterbitkan dan tersimpan di database.</p></div>' + icon("campaign") + '</div><form id="announcement-form"><div class="field"><label for="announcement-title">Judul</label><input id="announcement-title" name="title" required maxlength="120"></div><div class="field" style="margin-top:14px"><label for="announcement-body">Isi pengumuman</label><textarea id="announcement-body" name="body" required maxlength="3000" rows="5"></textarea><span class="caption">Maksimal 3.000 karakter.</span></div><div class="field" style="margin-top:14px"><label for="announcement-audience">Tampilkan kepada</label><select id="announcement-audience" name="audience"><option value="all">Semua pengguna</option><option value="member">Member</option><option value="mentor">Mentor</option></select></div><div class="form-actions"><button class="btn btn-primary" type="submit">' + icon("send") + "Terbitkan</button></div></form></aside>"
+      : "";
+    const content = isAdmin
+      ? '<div class="dashboard-grid"><section><div class="section-heading"><div><h2>Pengumuman terbaru</h2><p>Pengumuman yang sesuai dengan peran Anda.</p></div></div>' + announcementList + '</section>' + form + "</div>"
+      : announcementList;
+    return pageHeading("Notifikasi & Pengumuman", "Baca informasi penting dari pengelola portal.") + content;
+  }
+
+  function profilePage() {
+    const user = state.user || {};
+    const isDark = currentTheme === "dark";
+    const role = roleLabel(user.role);
+    return pageHeading("Profil & Preferensi", "Informasi akun dan preferensi tampilan portal.") +
+      '<div class="grid grid-2"><section class="card"><div class="card-head"><div><h2>Informasi akun</h2><p class="caption">Identitas mengikuti akun Google yang digunakan untuk masuk.</p></div>' + icon("account_circle") + '</div><dl class="profile-details"><div><dt>Nama</dt><dd>' + esc(user.name || user.nama || "—") + '</dd></div><div><dt>Email</dt><dd>' + esc(user.email || "—") + '</dd></div><div><dt>Peran</dt><dd>' + esc(role) + '</dd></div></dl></section>' +
+      '<section class="card"><div class="card-head"><div><h2>Preferensi tampilan</h2><p class="caption">Pilihan tema tersimpan di perangkat ini.</p></div>' + icon("contrast") + '</div><div class="preference-row"><div><strong class="preference-theme-label">Tema ' + (isDark ? "gelap" : "terang") + '</strong><p class="caption">Ubah tampilan portal sesuai kenyamanan Anda.</p></div><button type="button" class="btn btn-secondary preference-theme-button" data-action="toggle-theme" aria-pressed="' + isDark + '">' + icon(isDark ? "light_mode" : "dark_mode") + (isDark ? "Gunakan tema terang" : "Gunakan tema gelap") + '</button></div></section></div>';
+  }
+
+  function helpPage() {
+    const faqs = [
+      ["Saya tidak bisa masuk. Apa yang harus dilakukan?", "Pastikan Anda masuk dengan akun Google yang benar. Akun baru perlu disetujui admin sebelum dapat mengakses kelas."],
+      ["Di mana saya melanjutkan kelas?", "Buka menu Kelas Saya atau gunakan tombol Lanjutkan Belajar di Beranda untuk kembali ke progres terakhir."],
+      ["Bagaimana cara mendapatkan sertifikat?", "Selesaikan persyaratan kelas dan kuis yang diwajibkan. Sertifikat yang sudah terbit dapat dilihat di menu Sertifikat."],
+      ["Bagaimana jika materi atau kuis tidak terbuka?", "Coba muat ulang halaman dan pastikan koneksi internet stabil. Jika masalah berlanjut, hubungi admin portal melalui saluran resmi."],
+      ["Bagaimana cara membagikan karya?", "Kirim karya melalui menu Showcase. Karya akan tampil setelah ditinjau admin."]
+    ];
+    return pageHeading("Pusat Bantuan", "Jawaban singkat untuk pertanyaan umum penggunaan portal.") +
+      '<section class="card faq-list" aria-label="Pertanyaan yang sering diajukan">' + faqs.map(function (item) {
+        return "<details><summary>" + esc(item[0]) + "</summary><p>" + esc(item[1]) + "</p></details>";
+      }).join("") + "</section>";
   }
 
   function guestPage() {
@@ -951,7 +1057,7 @@
         '<div id="guest-courses" class="grid grid-2"><div class="skeleton skeleton-card"></div><div class="skeleton skeleton-card"></div></div><button class="btn btn-primary" style="margin-top:16px" data-route="login">Masuk untuk Belajar</button></section></main></div>';
     }
     return '<div class="auth-layout auth-layout-login"><main class="auth-main"><section class="auth-card auth-card-login" aria-labelledby="login-title">' +
-      '<div class="auth-login-hero"><div class="auth-login-brand"><div class="brand-mark">PK</div><span>PulangKerja Digital Hub</span></div><p class="eyebrow auth-login-kicker">Belajar setelah pulang kerja</p><div class="auth-login-highlights" aria-label="Fitur pembelajaran"><span>Materi terarah</span><span>Kuis interaktif</span><span>Sertifikat kelas</span></div></div>' +
+      '<div class="auth-login-hero"><div class="auth-login-brand"><div class="brand-mark small">PK</div><span>PulangKerja Digital Hub</span></div><p class="eyebrow auth-login-kicker">Belajar setelah pulang kerja</p><div class="auth-login-highlights" aria-label="Fitur pembelajaran"><span>Materi terarah</span><span>Kuis interaktif</span><span>Sertifikat kelas</span></div></div>' +
       '<div class="auth-login-form"><p class="eyebrow">Selamat datang kembali</p><h2 id="login-title">Masuk ke ruang belajar</h2><p class="muted">Lanjutkan kelas, pantau progres, dan raih sertifikat Anda.</p>' +
       (state.configError ? '<div class="alert alert-error" style="margin:16px 0">' + icon("warning") + '<div><strong>Backend belum terhubung</strong><p style="margin:5px 0 0">' + esc(state.configError) + '</p></div></div><p class="caption">URL backend akan diisi pada <code>frontend/js/config.js</code> setelah Web App GAS tersedia.</p>' : "") +
       '<div id="google-signin" class="google-signin-slot"></div><button class="google-button" id="google-login" ' + (!state.googleClientId || !googleIdentityInitialized ? "disabled" : "") + '>' + icon("login") + ' Lanjutkan dengan Google</button><p class="caption login-approval-note">Akun baru perlu persetujuan admin sebelum dapat mengakses kelas.</p><p class="caption login-catalog-link">Ingin melihat kelas lebih dulu? <button class="btn btn-ghost btn-sm" data-route="catalog">Jelajahi katalog</button></p></div></section></main></div>';
@@ -1000,6 +1106,7 @@
       if (info.name === "manage-showcase") return demoRequest("admin.showcase", {});
       if (info.name === "crm") return demoRequest("crm.contacts", {});
       if (info.name === "settings") return demoRequest("notifications.settings", {});
+      if (info.name === "announcements") return readDemo("announcements.list", {});
       return {};
     }
     if (info.name === "dashboard") {
@@ -1022,6 +1129,7 @@
     if (info.name === "manage-showcase") return request("admin.showcase", {}, { noCache: true });
     if (info.name === "crm") return request("crm.contacts", {}, { noCache: true });
     if (info.name === "settings") return request("notifications.settings", {}, { noCache: true });
+    if (info.name === "announcements") return request("announcements.list", {}, { noCache: true });
     return {};
   }
 
@@ -1063,10 +1171,10 @@
     if (rolePrefetchStarted || !state.user || DEMO) return;
     rolePrefetchStarted = true;
     const routes = state.user.role === "member"
-      ? ["courses", "showcase", "catalog", "library"]
+      ? ["courses", "showcase", "catalog", "library", "announcements"]
       : state.user.role === "mentor"
-        ? ["reports", "manage-courses", "manage-quizzes", "manage-library"]
-        : ["reports", "manage-courses", "manage-users", "manage-showcase"];
+        ? ["reports", "manage-courses", "manage-quizzes", "manage-library", "announcements"]
+        : ["reports", "manage-courses", "manage-users", "manage-showcase", "announcements"];
     const start = function () {
       (async function () {
         for (const route of routes) {
@@ -1096,6 +1204,9 @@
     if (info.name === "reports") return adminDashboard(data);
     if (info.name === "crm") return crmPage(data);
     if (info.name === "settings") return settingsPage(data);
+    if (info.name === "announcements") return announcementsPage(data);
+    if (info.name === "profile") return profilePage();
+    if (info.name === "help") return helpPage();
     return '<div class="card">' + emptyState("Halaman tidak ditemukan", "Gunakan navigasi untuk kembali ke portal.", "dashboard", "Ke Beranda") + "</div>";
   }
 
@@ -1206,6 +1317,26 @@
         toast("Preferensi notifikasi berhasil disimpan.", "success");
         render();
       } catch (error) { toast(error.message, "error"); button.disabled = false; }
+    });
+    const announcementForm = document.getElementById("announcement-form");
+    if (announcementForm) announcementForm.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      const button = announcementForm.querySelector('[type="submit"]');
+      const values = new FormData(announcementForm);
+      button.disabled = true;
+      try {
+        const result = await request("announcements.save", {
+          title: String(values.get("title") || "").trim(),
+          body: String(values.get("body") || "").trim(),
+          audience: String(values.get("audience") || "all")
+        }, { noCache: true });
+        clearReadCache();
+        toast(result.message || "Pengumuman berhasil diterbitkan.", "success");
+        go("announcements");
+      } catch (error) {
+        toast(error.message, "error");
+        button.disabled = false;
+      }
     });
     const globalSearch = document.getElementById("global-search");
     if (globalSearch) globalSearch.addEventListener("input", function () {
@@ -1387,12 +1518,19 @@
     if (action === "toggle-theme") {
       const nextTheme = currentTheme === "dark" ? "light" : "dark";
       applyTheme(nextTheme);
-      const button = document.querySelector('[data-action="toggle-theme"]');
-      if (button) {
-        button.innerHTML = icon(nextTheme === "dark" ? "light_mode" : "dark_mode");
-        button.setAttribute("aria-label", nextTheme === "dark" ? "Aktifkan mode terang" : "Aktifkan mode malam");
-        button.title = nextTheme === "dark" ? "Mode terang" : "Mode malam";
-      }
+      document.querySelectorAll('[data-action="toggle-theme"]').forEach(function (button) {
+        const label = nextTheme === "dark" ? "Aktifkan mode terang" : "Aktifkan mode malam";
+        const text = button.classList.contains("preference-theme-button")
+          ? (nextTheme === "dark" ? "Gunakan tema terang" : "Gunakan tema gelap")
+          : "";
+        button.innerHTML = icon(nextTheme === "dark" ? "light_mode" : "dark_mode") + text;
+        button.setAttribute("aria-label", label);
+        button.setAttribute("aria-pressed", String(nextTheme === "dark"));
+        button.title = label;
+      });
+      document.querySelectorAll(".preference-theme-label").forEach(function (label) {
+        label.textContent = "Tema " + (nextTheme === "dark" ? "gelap" : "terang");
+      });
       try {
         localStorage.setItem(THEME_KEY, nextTheme);
       } catch (error) {
@@ -1526,12 +1664,28 @@
       if (state.user.role !== "admin") return toast("Hanya admin yang dapat mengarsipkan kelas.", "error");
       const course = (state.result.courses || []).find(function (item) { return item.id === target.dataset.course; });
       if (!course) return toast("Kelas tidak ditemukan. Muat ulang daftar kelas lalu coba lagi.", "error");
-      if (!window.confirm('Arsipkan kelas "' + course.title + '"? Kelas tidak akan muncul di katalog member, tetapi enrollment, progres, kuis, dan sertifikat tetap disimpan. Anda dapat mengaktifkannya kembali melalui Edit.')) return;
+      if (!window.confirm('Arsipkan kelas "' + course.title + '"? Kelas tidak akan muncul di katalog member, tetapi enrollment, progres, kuis, dan sertifikat tetap disimpan. Kelas dapat dipulihkan dari tab Diarsipkan sebagai Draft.')) return;
       target.disabled = true;
       try {
         const result = await request("admin.course.archive", { courseId: course.id }, { noCache: true });
         clearReadCache();
         toast(result.message || "Kelas berhasil diarsipkan.", "success");
+        render();
+      } catch (error) {
+        toast(error.message, "error");
+        target.disabled = false;
+      }
+      return;
+    }
+    if (action === "restore-course") {
+      if (state.user.role !== "admin") return toast("Hanya admin yang dapat memulihkan kelas.", "error");
+      const course = (state.result.courses || []).find(function (item) { return item.id === target.dataset.course; });
+      if (!course) return toast("Kelas tidak ditemukan. Muat ulang daftar kelas lalu coba lagi.", "error");
+      target.disabled = true;
+      try {
+        const result = await request("admin.course.restore", { courseId: course.id }, { noCache: true });
+        clearReadCache();
+        toast(result.message || "Kelas dipulihkan sebagai Draft.", "success");
         render();
       } catch (error) {
         toast(error.message, "error");
@@ -1889,6 +2043,12 @@
   document.addEventListener("click", function (event) {
     const googleLogin = event.target.closest("#google-login");
     if (googleLogin) { startGoogleSignIn(); return; }
+    const courseFilter = event.target.closest("[data-course-filter]");
+    if (courseFilter) {
+      state.courseStatusFilter = courseFilter.dataset.courseFilter;
+      render();
+      return;
+    }
     const route = event.target.closest("[data-route]");
     if (route) { event.preventDefault(); go(route.dataset.route); return; }
     const category = event.target.closest("[data-category]");
