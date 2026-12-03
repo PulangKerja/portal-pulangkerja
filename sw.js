@@ -1,4 +1,4 @@
-const CACHE_NAME = "pulangkerja-shell-v11";
+const CACHE_NAME = "pulangkerja-shell-v16";
 const APP_SHELL = [
   "./",
   "./index.html",

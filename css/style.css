@@ -67,6 +67,8 @@ img { max-width: 100%; }
 .searchbox input { width: 100%; height: 42px; padding: 0 14px 0 42px; border: 1px solid var(--outline); border-radius: 12px; outline: 0; color: var(--ink); background: var(--surface); box-shadow: 0 2px 8px rgba(40,40,58,.04); }
 .searchbox input:focus, .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(91,85,199,.15); }
 .role-pill { padding: 5px 11px; border-radius: 999px; background: #9ff3d8; color: #002018; font-size: 11px; font-weight: 600; }
+.view-member-link { min-height: 44px; gap: 6px; white-space: nowrap; text-decoration: none; }
+.view-member-link .material-symbols-outlined { font-size: 18px; }
 .icon-button { position: relative; width: 44px; height: 44px; display: inline-grid; place-items: center; border: 0; border-radius: 11px; color: #474553; background: transparent; }
 .icon-button:hover { background: var(--surface-tint); }
 .user-chip { gap: 9px; }
@@ -76,7 +78,7 @@ img { max-width: 100%; }
 .user-meta small { color: var(--muted); font-size: 11px; }
 .mobile-menu { display: none; }
 .page-content { max-width: 1500px; min-height: calc(100vh - 64px); margin: 0 auto; padding: 24px 28px 48px; }
-.page-enter { animation: page-enter .22s ease-out both; }
+.page-enter { animation: page-enter .12s ease-out both; }
 @keyframes page-enter { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
 
 h1, h2, h3, p { margin-top: 0; }
@@ -234,6 +236,8 @@ tbody tr:hover { background: #f8fafc; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); } }
 
 .auth-layout { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(360px, .95fr); background: var(--surface-soft); }
+.auth-layout-login { grid-template-columns: minmax(0, 1fr); }
+.auth-layout-login .auth-main { min-height: 100vh; }
 .auth-aside { display: flex; flex-direction: column; justify-content: space-between; padding: clamp(32px, 7vw, 84px); color: #fff; background: linear-gradient(145deg, #423bad, #7770d6 64%, #ef7777); }
 .auth-aside h1 { max-width: 620px; font-size: clamp(32px, 4vw, 52px); }
 .auth-aside p { max-width: 500px; color: rgba(255,255,255,.84); }
@@ -273,6 +277,8 @@ tbody tr:hover { background: #f8fafc; }
   .topbar { padding: 0 14px; gap: 10px; }
   .topbar-actions { gap: 7px; }
   .user-meta, .role-pill { display: none; }
+  .view-member-link { width: 44px; padding: 0; }
+  .view-member-label { display: none; }
   .notification-button { display: none; }
   .page-content { padding: 20px 16px calc(84px + env(safe-area-inset-bottom)); }
   .dashboard-grid, .lesson-layout { grid-template-columns: 1fr; }

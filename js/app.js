@@ -6,12 +6,25 @@
   const CACHE_TTL = 30000;
   const readCache = new Map();
   const inFlight = new Map();
+  const routeInFlight = new Map();
+  let routeCacheEpoch = 0;
+  let renderSequence = 0;
+  let skeletonTimer = null;
+  let rolePrefetchStarted = false;
   const demoParams = new URLSearchParams(location.search);
   const DEMO = demoParams.get("demo") === "1";
   const DEMO_ROLE = ["admin", "mentor", "member"].includes(demoParams.get("role")) ? demoParams.get("role") : "member";
+  const DEMO_FROM_SHEETS = DEMO && DEMO_ROLE === "member" && demoParams.get("source") === "sheets";
+  const DEMO_SHEETS_READ_ACTIONS = new Set([
+    "member.dashboard", "member.courses", "member.courseDetail", "member.course",
+    "member.certificates", "member.showcase", "library.list", "library.detail",
+    "quiz.detail", "public.catalog", "public.courseDetail"
+  ]);
   const SESSION_KEY = "pkdh_session";
   const THEME_KEY = "pkdh_theme";
+  const DEMO_VIDEO_URL = "https://www.youtube-nocookie.com/embed/M7lc1UVf-VE?rel=0";
   let currentTheme = localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
+  let googleIdentityInitialized = false;
   const DEMO_USER = { name: "Rina Setyawati", email: "rina@example.test", role: "member", status: "active" };
   let state = {
     user: DEMO ? Object.assign({}, DEMO_USER, { role: DEMO_ROLE }) : null,
@@ -40,10 +53,20 @@
 
   const demo = {
     courses: [
-      { id: "c1", title: "Google Apps Script & Automasi Workflow Modern", level: "Menengah", mentor: "Tania Larasati", lessonCount: 20, description: "Bangun otomasi spreadsheet, trigger harian, dan workflow kerja yang efisien.", progress: 68, enrolled: true, color: "lilac" },
-      { id: "c2", title: "Dasar Pemrograman Web & Automasi No-Code", level: "Pemula", mentor: "Danang Wicaksono", lessonCount: 18, description: "Mulai dari konsep web hingga membangun otomasi tanpa kode.", progress: 100, enrolled: true, color: "teal" },
-      { id: "c3", title: "Arsitektur Enterprise & REST API Apps Script", level: "Tingkat Lanjut", mentor: "Tania Larasati", lessonCount: 24, description: "Rancang API yang aman, mudah dipelihara, dan siap berkembang.", progress: 25, enrolled: true, color: "peach" },
-      { id: "c4", title: "Google Sheets Formula untuk Kerja Harian", level: "Pemula", mentor: "Rizky Pratama", lessonCount: 12, description: "Olah data lebih cepat dengan formula dan teknik spreadsheet praktis.", progress: 0, enrolled: false, color: "teal" }
+      { id: "c1", title: "Google Apps Script & Automasi Workflow Modern", level: "Menengah", mentor: "Tania Larasati", lessonCount: 4, description: "Bangun otomasi spreadsheet, trigger harian, dan workflow kerja yang efisien.", progress: 68, enrolled: true, color: "lilac" },
+      { id: "c2", title: "Dasar Pemrograman Web & Automasi No-Code", level: "Pemula", mentor: "Danang Wicaksono", lessonCount: 4, description: "Mulai dari konsep web hingga membangun otomasi tanpa kode.", progress: 100, enrolled: true, color: "teal" },
+      { id: "c3", title: "Arsitektur Enterprise & REST API Apps Script", level: "Tingkat Lanjut", mentor: "Tania Larasati", lessonCount: 4, description: "Rancang API yang aman, mudah dipelihara, dan siap berkembang.", progress: 25, enrolled: true, color: "peach" },
+      { id: "c4", title: "Google Sheets Formula untuk Kerja Harian", level: "Pemula", mentor: "Rizky Pratama", lessonCount: 4, description: "Olah data lebih cepat dengan formula dan teknik spreadsheet praktis.", progress: 0, enrolled: false, color: "teal" }
+    ],
+    users: [
+      { name: "Rina Setyawati", email: "rina@example.test", role: "member", status: "Aktif" },
+      { name: "Budi Santoso", email: "budi@example.test", role: "member", status: "Aktif" },
+      { name: "Siti Rahma", email: "siti@example.test", role: "member", status: "Aktif" },
+      { name: "Dimas Pratama", email: "dimas@example.test", role: "member", status: "Aktif" },
+      { name: "Maya Putri", email: "maya@example.test", role: "member", status: "Aktif" },
+      { name: "Arif Nugraha", email: "arif@example.test", role: "member", status: "Menunggu" },
+      { name: "Tania Larasati", email: "tania@example.test", role: "mentor", status: "Aktif" },
+      { name: "Danang Wicaksono", email: "danang@example.test", role: "mentor", status: "Aktif" }
     ],
     library: [
       { id: "s1", type: "Prompt AI", category: "Prompt ChatGPT & Claude", level: "Pemula", title: "Prompt Perumusan SOP dari Notulen", description: "Ubah catatan rapat menjadi dokumen SOP yang terstruktur.", content: "Bertindaklah sebagai analis proses. Susun catatan rapat berikut menjadi SOP dengan tujuan, ruang lingkup, langkah kerja, penanggung jawab, dan indikator keberhasilan." },
@@ -56,10 +79,10 @@
       { id: "w3", title: "Pencatat Kebiasaan Belajar", description: "Web app ringan untuk merencanakan sesi belajar dan memantau konsistensi.", demoUrl: "https://example.com/belajar", sourceUrl: "", author: "Tania Larasati", status: "pending", submittedAt: "2026-11-22T08:00:00.000Z", email: "tania@example.test" }
     ],
     lessons: [
-      { id: "l1", title: "Pengantar Apps Script & Spreadsheet", duration: "12 menit", completed: true },
-      { id: "l2", title: "Manipulasi Cell dan Batch Read", duration: "16 menit", completed: true },
-      { id: "l3", title: "Integrasi Sheets API & Google Drive", duration: "18 menit", completed: false },
-      { id: "l4", title: "Pengaturan Hak Akses dan Keamanan", duration: "21 menit", completed: false }
+      { id: "l1", title: "Pengantar Apps Script & Spreadsheet", duration: "12 menit", completed: true, videoUrl: DEMO_VIDEO_URL },
+      { id: "l2", title: "Manipulasi Cell dan Batch Read", duration: "16 menit", completed: true, videoUrl: DEMO_VIDEO_URL },
+      { id: "l3", title: "Integrasi Sheets API & Google Drive", duration: "18 menit", completed: false, videoUrl: DEMO_VIDEO_URL },
+      { id: "l4", title: "Pengaturan Hak Akses dan Keamanan", duration: "21 menit", completed: false, videoUrl: DEMO_VIDEO_URL }
     ],
     quiz: {
       id: "q1",
@@ -99,6 +122,11 @@
     return error;
   }
 
+  function clearReadCache() {
+    routeCacheEpoch++;
+    readCache.clear();
+  }
+
   function parseResponse(text) {
     try { return JSON.parse(text); }
     catch (_) { throw apiError("Respons backend tidak valid. Periksa deployment Web App GAS.", "INVALID_JSON"); }
@@ -106,13 +134,19 @@
 
   async function request(action, data, options) {
     options = options || {};
-    if (DEMO) return demoRequest(action, data || {});
+    data = data || {};
+    if (DEMO && !DEMO_FROM_SHEETS) return demoRequest(action, data);
+    if (DEMO_FROM_SHEETS && !DEMO_SHEETS_READ_ACTIONS.has(action)) {
+      return Promise.reject(apiError("Pratinjau Member hanya-baca; perubahan tidak disimpan.", "READ_ONLY_PREVIEW"));
+    }
     if (!GAS_URL || !/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(GAS_URL)) {
       throw apiError("URL backend belum dikonfigurasi. Isi GAS_URL di frontend/js/config.js.", "CONFIG");
     }
-    const isPublicGet = action === "auth.config" || action === "public.catalog" || action === "public.courseDetail";
+    const backendAction = DEMO_FROM_SHEETS ? "public.demoMemberRead" : action;
+    const backendData = DEMO_FROM_SHEETS ? { action: action, data: data } : data;
+    const isPublicGet = !DEMO_FROM_SHEETS && (action === "auth.config" || action === "public.catalog" || action === "public.courseDetail");
     const method = isPublicGet ? "GET" : "POST";
-    const cacheKey = action + ":" + JSON.stringify(data || {}) + ":" + (state.user ? state.user.email : "public");
+    const cacheKey = backendAction + ":" + JSON.stringify(backendData) + ":" + (state.user ? state.user.email : "public");
     const canCache = method === "GET" && !options.noCache;
     if (canCache) {
       const cached = readCache.get(cacheKey);
@@ -122,13 +156,13 @@
     const url = new URL(GAS_URL);
     const init = { method: method, redirect: "follow", credentials: "omit" };
     if (method === "GET") {
-      url.searchParams.set("action", action);
-      Object.keys(data || {}).forEach(function (key) {
-        if (data[key] != null) url.searchParams.set(key, String(data[key]));
+      url.searchParams.set("action", backendAction);
+      Object.keys(backendData || {}).forEach(function (key) {
+        if (backendData[key] != null) url.searchParams.set(key, String(backendData[key]));
       });
     } else {
       init.headers = { "Content-Type": "text/plain;charset=utf-8" };
-      init.body = JSON.stringify({ action: action, data: data || {}, token: state.token || "" });
+      init.body = JSON.stringify({ action: backendAction, data: backendData, token: DEMO_FROM_SHEETS ? "" : (state.token || "") });
     }
     const controller = new AbortController();
     init.signal = controller.signal;
@@ -158,8 +192,10 @@
     if (action === "member.dashboard" || action === "admin.dashboard" || action === "mentor.dashboard" || action === "admin.reports") {
       const activities = [
         { name: "Rina Setyawati", course: "Google Apps Script & Automasi Workflow Modern", level: "Menengah", enrolledAt: new Date(Date.now() - 2 * 86400000).toISOString(), progress: 70, quiz: "Lulus (Skor 92)", certificate: "Belum terbit" },
-        { name: "Budi Santoso", course: "Dasar Pemrograman Web & Automasi No-Code", level: "Pemula", enrolledAt: new Date(Date.now() - 12 * 86400000).toISOString(), progress: 100, quiz: "Lulus (Skor 95)", certificate: "Terbit" },
-        { name: "Siti Rahma", course: "Arsitektur Enterprise & REST API Apps Script", level: "Tingkat Lanjut", enrolledAt: new Date(Date.now() - 24 * 86400000).toISOString(), progress: 33, quiz: "Remedial (Skor 65)", certificate: "Menunggu" }
+        { name: "Budi Santoso", course: "Dasar Pemrograman Web & Automasi No-Code", level: "Pemula", enrolledAt: new Date(Date.now() - 7 * 86400000).toISOString(), progress: 100, quiz: "Lulus (Skor 95)", certificate: "Terbit" },
+        { name: "Siti Rahma", course: "Google Sheets Formula untuk Kerja Harian", level: "Pemula", enrolledAt: new Date(Date.now() - 12 * 86400000).toISOString(), progress: 50, quiz: "Belum dikerjakan", certificate: "Belum terbit" },
+        { name: "Dimas Pratama", course: "Google Apps Script & Automasi Workflow Modern", level: "Menengah", enrolledAt: new Date(Date.now() - 16 * 86400000).toISOString(), progress: 25, quiz: "Remedial (Skor 65)", certificate: "Belum terbit" },
+        { name: "Maya Putri", course: "Arsitektur Enterprise & REST API Apps Script", level: "Tingkat Lanjut", enrolledAt: new Date(Date.now() - 24 * 86400000).toISOString(), progress: 33, quiz: "Belum dikerjakan", certificate: "Belum terbit" }
       ];
       const rangeDays = [7, 30, 90].indexOf(Number(data.rangeDays || 30)) >= 0 ? Number(data.rangeDays || 30) : 30;
       const rangeStart = Date.now() - rangeDays * 86400000;
@@ -168,7 +204,14 @@
         return new Date(activity.enrolledAt).getTime() >= rangeStart && (!selectedLevel || activity.level === selectedLevel);
       });
       return Promise.resolve({
-        stats: { courses: 4, quizAverage: 82, certificates: 3, prompts: 45, activeMembers: 1420, completionRate: 84.6 },
+        stats: {
+          courses: demo.courses.length,
+          quizAverage: 82,
+          certificates: 3,
+          prompts: demo.library.length,
+          activeMembers: demo.users.filter(function (user) { return user.role === "member" && user.status === "Aktif"; }).length,
+          completionRate: 60
+        },
         courses: demo.courses.filter(function (course) { return course.enrolled; }),
         quizzes: [{ id: "q1", title: "Kuis Evaluasi Modul 3: Google Apps Script API", deadline: "3 hari lagi", questions: 15, passingScore: 80 }],
         activities: filteredActivities.slice(0, 30),
@@ -210,7 +253,7 @@
       return Promise.resolve({
         course: course,
         modules: [{ id: "m1", title: "Integrasi Sheets API & Drive", required: true, sortOrder: 1, lessons: demo.lessons.map(function (lesson, index) {
-          return { id: lesson.id, moduleId: "m1", title: lesson.title, videoUrl: "https://youtu.be/dQw4w9WgXcQ", duration: 12 + index, sortOrder: index + 1, required: true };
+          return { id: lesson.id, moduleId: "m1", title: lesson.title, videoUrl: lesson.videoUrl, duration: 12 + index, sortOrder: index + 1, required: true };
         }) }],
         materials: [{ id: "f1", lessonId: "l1", title: "Panduan Integrasi GAS.pdf", driveFileId: "demo-drive-file", fileName: "Panduan Integrasi GAS.pdf", size: "1.4 MB", required: true }]
       });
@@ -230,7 +273,7 @@
     if (action === "admin.courses") return Promise.resolve({ courses: demo.courses });
     if (action === "admin.quizzes") return Promise.resolve({ quizzes: [{ id: "q1", courseId: "c1", courseTitle: demo.courses[0].title, title: demo.quiz.title, passingScore: 80, questionCount: 3, status: "Aktif" }], courses: demo.courses });
     if (action === "admin.library") return Promise.resolve({ items: demo.library.map(function (item) { return Object.assign({}, item, { status: "Aktif" }); }) });
-    if (action === "admin.users") return Promise.resolve({ users: [{ name: "Rina Setyawati", email: "rina@example.test", role: "member", status: "Aktif" }, { name: "Tania Larasati", email: "tania@example.test", role: "mentor", status: "Aktif" }, { name: "Budi Santoso", email: "budi@example.test", role: "member", status: "Menunggu" }] });
+    if (action === "admin.users") return Promise.resolve({ users: demo.users });
     if (action === "notifications.settings") return Promise.resolve({ whatsappConfigured: false, whatsappEnabled: false, emailEnabled: false, events: [] });
     if (action === "crm.contacts") return Promise.resolve({ contacts: [], queue: [] });
     if (/^(member\.progress\.save|member\.enroll|auth\.logout|admin\.course\.save|admin\.module\.save|admin\.lesson\.save|admin\.material\.save|admin\.quiz\.save|admin\.user\.update|admin\.library\.save|library\.save|crm\.contact\.save|notifications\.settings\.save|notifications\.campaign\.create|notifications\.campaign\.stop)$/.test(action)) {
@@ -321,8 +364,20 @@
     const name = user.name || user.nama || user.email || "Pengguna";
     const hasPageSearch = ["catalog", "courses", "library"].includes(routeInfo().name);
     const search = hasPageSearch ? "" : '<label class="searchbox">' + icon("search") + '<span class="sr-only">Cari kelas</span><input id="global-search" type="search" placeholder="Cari kelas..."></label>';
+    const memberPreview = role === "admin"
+      ? '<a class="btn btn-secondary btn-sm view-member-link" href="' + esc(memberPreviewUrl()) + '" target="_blank" rel="noopener noreferrer" aria-label="Pratinjau Member di tab baru, data contoh dibaca dari Sheets" title="Pratinjau Member dari Sheets, hanya-baca">' + icon("visibility") + '<span class="view-member-label">View Member</span></a>'
+      : "";
     return '<header class="topbar"><div class="topbar-left"><button class="icon-button mobile-menu" data-action="toggle-sidebar" aria-label="Buka menu">' + icon("menu") + '</button>' + search + '</div>' +
-      '<div class="topbar-actions"><span class="role-pill">' + esc(roleLabel(role)) + '</span><button class="icon-button theme-toggle" data-action="toggle-theme" aria-label="' + (currentTheme === "dark" ? "Aktifkan mode terang" : "Aktifkan mode malam") + '" title="' + (currentTheme === "dark" ? "Mode terang" : "Mode malam") + '">' + icon(currentTheme === "dark" ? "light_mode" : "dark_mode") + '</button><button class="icon-button notification-button" aria-label="Notifikasi">' + icon("notifications") + '</button><button class="icon-button logout-button" data-action="logout" aria-label="Keluar" title="Keluar">' + icon("logout") + '</button><div class="user-chip"><div class="avatar">' + esc(initials(name)) + '</div><div class="user-meta"><strong>' + esc(name) + '</strong><small>' + esc(roleLabel(role)) + '</small></div></div></div></header>';
+      '<div class="topbar-actions"><span class="role-pill">' + esc(roleLabel(role)) + '</span>' + memberPreview + '<button class="icon-button theme-toggle" data-action="toggle-theme" aria-label="' + (currentTheme === "dark" ? "Aktifkan mode terang" : "Aktifkan mode malam") + '" title="' + (currentTheme === "dark" ? "Mode terang" : "Mode malam") + '">' + icon(currentTheme === "dark" ? "light_mode" : "dark_mode") + '</button><button class="icon-button notification-button" aria-label="Notifikasi">' + icon("notifications") + '</button><button class="icon-button logout-button" data-action="logout" aria-label="Keluar" title="Keluar">' + icon("logout") + '</button><div class="user-chip"><div class="avatar">' + esc(initials(name)) + '</div><div class="user-meta"><strong>' + esc(name) + '</strong><small>' + esc(roleLabel(role)) + '</small></div></div></div></header>';
+  }
+
+  function memberPreviewUrl() {
+    const url = new URL(location.href);
+    url.searchParams.set("demo", "1");
+    url.searchParams.set("role", "member");
+    url.searchParams.set("source", "sheets");
+    url.hash = "#/dashboard";
+    return url.href;
   }
 
   function shell(content, user, role) {
@@ -787,10 +842,9 @@
         pageHeading("Katalog Kelas", "Pilih kelas sesuai tingkat dan tujuan belajar.") +
         '<div id="guest-courses" class="grid grid-2"><div class="skeleton skeleton-card"></div><div class="skeleton skeleton-card"></div></div><button class="btn btn-primary" style="margin-top:16px" data-route="login">Masuk untuk Belajar</button></section></main></div>';
     }
-    return '<div class="auth-layout"><section class="auth-aside"><div><div class="brand"><div class="brand-mark small">PK</div><span class="brand-name" style="color:#fff">PulangKerja</span></div><div style="margin-top:58px"><p class="eyebrow" style="color:#dddcff">Ruang belajar digital</p><h1>Belajar hal baru. Bangun langkah berikutnya.</h1><p>Portal kelas online dengan video pembelajaran, kuis, skill, prompt, dan sertifikat.</p></div><button class="btn btn-secondary" data-route="catalog" style="width:max-content">Jelajahi Kelas</button></div><span class="caption" style="color:rgba(255,255,255,.72)">PulangKerja Digital Hub</span></section>' +
-      '<main class="auth-main"><section class="auth-card"><div class="brand"><div class="brand-mark small">PK</div><span class="brand-name">PulangKerja Digital Hub</span></div><p class="eyebrow">Selamat datang</p><h2>Masuk ke akun Anda</h2><p class="muted">Gunakan akun Google untuk mengakses kelas, progres, dan sertifikat.</p>' +
+    return '<div class="auth-layout auth-layout-login"><main class="auth-main"><section class="auth-card"><div class="brand"><div class="brand-mark small">PK</div><span class="brand-name">PulangKerja Digital Hub</span></div><p class="eyebrow">Selamat datang</p><h2>Masuk ke akun Anda</h2><p class="muted">Gunakan akun Google untuk mengakses kelas, progres, dan sertifikat.</p>' +
       (state.configError ? '<div class="alert alert-error" style="margin:16px 0">' + icon("warning") + '<div><strong>Backend belum terhubung</strong><p style="margin:5px 0 0">' + esc(state.configError) + '</p></div></div><p class="caption">URL backend akan diisi pada <code>frontend/js/config.js</code> setelah Web App GAS tersedia.</p>' : "") +
-      '<div id="google-signin" class="google-signin-slot"></div><button class="google-button" id="google-login" ' + (!state.googleClientId ? "disabled" : "") + '>' + icon("login") + " Lanjutkan dengan Google</button><p class=\"caption\" style=\"margin-top:16px\">Akun baru perlu persetujuan admin sebelum dapat mengakses kelas.</p><p class=\"caption\" style=\"margin-top:8px\">Belum terhubung? <button class=\"btn btn-ghost btn-sm\" data-route=\"catalog\">Lihat katalog kelas</button></p></section></main></div>";
+      '<div id="google-signin" class="google-signin-slot"></div><button class="google-button" id="google-login" ' + (!state.googleClientId || !googleIdentityInitialized ? "disabled" : "") + '>' + icon("login") + " Lanjutkan dengan Google</button><p class=\"caption\" style=\"margin-top:16px\">Akun baru perlu persetujuan admin sebelum dapat mengakses kelas.</p><p class=\"caption\" style=\"margin-top:8px\">Belum terhubung? <button class=\"btn btn-ghost btn-sm\" data-route=\"catalog\">Lihat katalog kelas</button></p></section></main></div>";
   }
 
   function dashboardFilters() {
@@ -812,23 +866,27 @@
 
   async function fetchForRoute(info) {
     if (DEMO) {
+      const readDemo = DEMO_FROM_SHEETS
+        ? function (action, data) { return request(action, data, { noCache: true }); }
+        : demoRequest;
       if (info.name === "dashboard") {
         const action = state.user.role === "admin" ? "admin.dashboard" : state.user.role === "mentor" ? "mentor.dashboard" : "member.dashboard";
-        return demoRequest(action, dashboardFilters());
+        return readDemo(action, dashboardFilters());
       }
-      if (info.name === "reports") return demoRequest("admin.reports", dashboardFilters());
-      if (info.name === "catalog" || info.name === "courses") return demoRequest("public.catalog", {});
-      if (info.name === "course") return demoRequest("member.courseDetail", { courseId: info.id });
-      if (info.name === "learn") return demoRequest("member.course", { courseId: info.id });
-      if (info.name === "library") return demoRequest("library.list", {});
-      if (info.name === "quiz") return demoRequest("quiz.detail", { quizId: info.id });
-      if (info.name === "certificates") return demoRequest("member.certificates", {});
+      if (info.name === "reports") return readDemo("admin.reports", dashboardFilters());
+      if (info.name === "catalog") return readDemo("public.catalog", {});
+      if (info.name === "courses") return readDemo(DEMO_FROM_SHEETS ? "member.courses" : "public.catalog", {});
+      if (info.name === "course") return readDemo("member.courseDetail", { courseId: info.id });
+      if (info.name === "learn") return readDemo("member.course", { courseId: info.id });
+      if (info.name === "library") return readDemo("library.list", {});
+      if (info.name === "quiz") return readDemo("quiz.detail", { quizId: info.id });
+      if (info.name === "certificates") return readDemo("member.certificates", {});
       if (info.name === "manage-courses") return demoRequest("admin.courses", {});
       if (info.name === "manage-curriculum") return demoRequest("admin.course.curriculum", { courseId: info.id });
       if (info.name === "manage-quizzes") return demoRequest("admin.quizzes", {});
       if (info.name === "manage-library") return demoRequest("admin.library", {});
       if (info.name === "manage-users") return demoRequest("admin.users", {});
-      if (info.name === "showcase") return demoRequest("member.showcase", {});
+      if (info.name === "showcase") return readDemo("member.showcase", {});
       if (info.name === "manage-showcase") return demoRequest("admin.showcase", {});
       if (info.name === "crm") return demoRequest("crm.contacts", {});
       if (info.name === "settings") return demoRequest("notifications.settings", {});
@@ -857,6 +915,57 @@
     return {};
   }
 
+  function loadRouteData(info, routeKey) {
+    const cacheKey = pageCacheKey(info, routeKey);
+    const cached = readCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < CACHE_TTL) return Promise.resolve(cached.value || {});
+    const epoch = routeCacheEpoch;
+    const requestKey = epoch + ":" + cacheKey;
+    if (routeInFlight.has(requestKey)) return routeInFlight.get(requestKey);
+    const task = fetchForRoute(info).then(function (data) {
+      const value = data || {};
+      if (epoch === routeCacheEpoch) readCache.set(cacheKey, { at: Date.now(), value: value });
+      return value;
+    }).finally(function () {
+      routeInFlight.delete(requestKey);
+    });
+    routeInFlight.set(requestKey, task);
+    return task;
+  }
+
+  function prefetchRoute(route) {
+    if (!state.user || !route) return Promise.resolve();
+    const path = String(route).replace(/^#?\/?/, "");
+    const routeKey = "#/" + path;
+    if (routeKey === location.hash) return Promise.resolve();
+    const bits = path.split("/").filter(Boolean);
+    const info = { name: bits[0] || "dashboard", id: bits[1] || "", extra: bits[2] || "" };
+    const cacheKey = pageCacheKey(info, routeKey);
+    const cached = readCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < CACHE_TTL) return Promise.resolve(cached.value);
+    return loadRouteData(info, routeKey);
+  }
+
+  function scheduleRolePrefetch() {
+    if (rolePrefetchStarted || !state.user || DEMO) return;
+    rolePrefetchStarted = true;
+    const routes = state.user.role === "member"
+      ? ["courses", "showcase", "catalog", "library"]
+      : state.user.role === "mentor"
+        ? ["reports", "manage-courses", "manage-quizzes", "manage-library"]
+        : ["reports", "manage-courses", "manage-users", "manage-showcase"];
+    const start = function () {
+      (async function () {
+        for (const route of routes) {
+          try { await prefetchRoute(route); }
+          catch (error) { console.warn("Prefetch menu dilewati:", route, error.message); }
+        }
+      })();
+    };
+    if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(start, { timeout: 1800 });
+    else window.setTimeout(start, 900);
+  }
+
   function renderPage(info, data) {
     if (info.name === "dashboard") return state.user.role === "member" ? memberDashboard(data) : adminDashboard(data);
     if (info.name === "catalog" || info.name === "courses") return courseListPage(data, info.name === "courses" ? "Kelas Saya" : "Katalog Kelas");
@@ -878,11 +987,21 @@
   }
 
   async function render() {
+    const sequence = ++renderSequence;
+    if (skeletonTimer) {
+      window.clearTimeout(skeletonTimer);
+      skeletonTimer = null;
+    }
     const info = routeInfo();
     const routeKey = location.hash;
     state.route = info.name;
     app.classList.remove("is-refreshing");
-    if (DEMO) document.body.insertAdjacentHTML("beforeend", document.querySelector(".demo-banner") ? "" : '<div class="demo-banner">Mode pratinjau — data contoh, tidak tersimpan</div>');
+    if (DEMO) {
+      const banner = DEMO_FROM_SHEETS
+        ? "Mode pratinjau Member — data contoh dibaca dari Sheets; hanya-baca"
+        : "Mode pratinjau — data contoh, tidak tersimpan";
+      document.body.insertAdjacentHTML("beforeend", document.querySelector(".demo-banner") ? "" : '<div class="demo-banner">' + esc(banner) + "</div>");
+    }
     if (!state.user) {
       app.innerHTML = guestPage();
       if (info.name === "catalog") loadGuestCatalog();
@@ -898,21 +1017,36 @@
       state.result = cachedPage.value || {};
       app.innerHTML = shell(renderPage(info, state.result), state.user, state.user.role);
       bindPageInputs();
+      if (info.name === "dashboard") scheduleRolePrefetch();
       if (Date.now() - cachedPage.at < CACHE_TTL) return;
       app.classList.add("is-refreshing");
     } else {
-      app.innerHTML = shell('<div class="grid grid-2"><div class="skeleton skeleton-card"></div><div class="skeleton skeleton-card"></div><div class="skeleton skeleton-card"></div><div class="skeleton skeleton-card"></div></div>', state.user, state.user.role);
+      skeletonTimer = window.setTimeout(function () {
+        if (sequence !== renderSequence || location.hash !== routeKey) return;
+        app.innerHTML = shell('<div class="grid grid-2"><div class="skeleton skeleton-card"></div><div class="skeleton skeleton-card"></div><div class="skeleton skeleton-card"></div><div class="skeleton skeleton-card"></div></div>', state.user, state.user.role);
+      }, 100);
     }
     try {
-      const data = await fetchForRoute(info);
-      if (location.hash !== routeKey) return;
+      const data = await loadRouteData(info, routeKey);
+      if (location.hash !== routeKey || sequence !== renderSequence) return;
+      if (skeletonTimer) {
+        window.clearTimeout(skeletonTimer);
+        skeletonTimer = null;
+      }
       state.result = data || {};
-      readCache.set(cacheKey, { at: Date.now(), value: state.result });
+      if (DEMO_FROM_SHEETS && info.name === "dashboard" && state.result.user) {
+        state.user = Object.assign({}, state.user, state.result.user);
+      }
       app.classList.remove("is-refreshing");
       app.innerHTML = shell(renderPage(info, state.result), state.user, state.user.role);
       bindPageInputs();
+      if (info.name === "dashboard") scheduleRolePrefetch();
     } catch (error) {
-      if (location.hash !== routeKey) return;
+      if (sequence !== renderSequence || location.hash !== routeKey) return;
+      if (skeletonTimer) {
+        window.clearTimeout(skeletonTimer);
+        skeletonTimer = null;
+      }
       app.classList.remove("is-refreshing");
       if (hasCachedPage) {
         toast("Data belum diperbarui: " + error.message, "warning");
@@ -955,7 +1089,7 @@
           emailEnabled: settingsForm.elements.emailEnabled.checked,
           whatsappEnabled: settingsForm.elements.whatsappEnabled.checked
         }, { noCache: true });
-        readCache.clear();
+        clearReadCache();
         toast("Preferensi notifikasi berhasil disimpan.", "success");
         render();
       } catch (error) { toast(error.message, "error"); button.disabled = false; }
@@ -978,20 +1112,30 @@
   function initGoogleButton() {
     const button = document.getElementById("google-login");
     if (!button || !state.googleClientId) return;
-    button.disabled = false;
-    button.addEventListener("click", function () {
-      if (!window.google || !window.google.accounts || !window.google.accounts.id) {
-        toast("Layanan Google Sign-In belum termuat. Periksa koneksi lalu muat ulang.", "error");
-        return;
-      }
-      window.google.accounts.id.initialize({
+    const googleId = window.google && window.google.accounts && window.google.accounts.id;
+    if (!googleId) {
+      button.disabled = true;
+      return;
+    }
+    if (!googleIdentityInitialized) {
+      googleId.initialize({
         client_id: state.googleClientId,
         callback: handleGoogleCredential,
         auto_select: false,
         cancel_on_tap_outside: true
       });
-      window.google.accounts.id.prompt();
-    });
+      googleIdentityInitialized = true;
+    }
+    button.disabled = false;
+  }
+
+  function startGoogleSignIn() {
+    const googleId = window.google && window.google.accounts && window.google.accounts.id;
+    if (!googleIdentityInitialized || !googleId) {
+      toast("Layanan Google Sign-In belum termuat. Periksa koneksi lalu muat ulang.", "error");
+      return;
+    }
+    googleId.prompt();
   }
 
   async function handleGoogleCredential(response) {
@@ -1010,7 +1154,7 @@
       state.token = result.token;
       state.user = result.user;
       sessionStorage.setItem(SESSION_KEY, result.token);
-      readCache.clear();
+      clearReadCache();
       history.replaceState(null, "", location.pathname + location.search + "#/dashboard");
       toast("Berhasil masuk.", "success");
       render();
@@ -1097,11 +1241,11 @@
       setMobileMenuOpen(action === "toggle-mobile-menu" ? !state.mobileMenuOpen : false);
       return;
     }
-    if (action === "retry") { readCache.clear(); render(); return; }
+    if (action === "retry") { clearReadCache(); render(); return; }
     if (action === "logout" || action === "signout-google") {
       const logoutRequest = !DEMO && state.token ? request("auth.logout", {}, { noCache: true }) : null;
       sessionStorage.removeItem(SESSION_KEY);
-      readCache.clear();
+      clearReadCache();
       state.user = null;
       state.token = null;
       state.pendingUser = null;
@@ -1148,7 +1292,7 @@
       if (!target.dataset.lesson) return toast("ID pelajaran tidak tersedia.", "error");
       try {
         await request("member.progress.save", { courseId: courseId, lessonId: target.dataset.lesson, completed: true }, { noCache: true });
-        readCache.clear();
+        clearReadCache();
         toast("Progres pelajaran tersimpan.", "success");
         const next = adjacentLesson(1);
         if (next) go("learn/" + encodeURIComponent(courseId) + "/" + encodeURIComponent(next.id));
@@ -1174,7 +1318,7 @@
       try {
         const result = await request("quiz.submit", { quizId: target.dataset.quiz || info.id, answers: state.quizAnswers }, { noCache: true });
         state.quizResult = result.result || result;
-        readCache.clear();
+        clearReadCache();
         render();
       } catch (error) { toast(error.message, "error"); target.disabled = false; }
       return;
@@ -1184,7 +1328,7 @@
       try {
         await request("admin.user.update", { email: target.dataset.email, status: "active" }, { noCache: true });
         toast("Akun berhasil diaktifkan.", "success");
-        readCache.clear();
+        clearReadCache();
         render();
       } catch (error) { toast(error.message, "error"); }
       return;
@@ -1196,7 +1340,7 @@
       target.disabled = true;
       try {
         const result = await request("admin.showcase.review", { id: target.dataset.id, status: status }, { noCache: true });
-        readCache.clear();
+        clearReadCache();
         toast(result.message || "Status karya diperbarui.", "success");
         render();
       } catch (error) { toast(error.message, "error"); target.disabled = false; }
@@ -1218,7 +1362,7 @@
     if (action === "toggle-opt-out") {
       try {
         await request("crm.contact.optOut", { id: target.dataset.id, optOut: target.dataset.optOut !== "true" }, { noCache: true });
-        readCache.clear();
+        clearReadCache();
         toast("Preferensi promosi kontak diperbarui.", "success");
         render();
       } catch (error) { toast(error.message, "error"); }
@@ -1227,13 +1371,13 @@
     if (action === "stop-campaign") {
       try {
         await request("notifications.campaign.stop", { campaignId: target.dataset.campaign }, { noCache: true });
-        readCache.clear();
+        clearReadCache();
         toast("Antrean kampanye yang belum dikirim dihentikan.", "success");
         render();
       } catch (error) { toast(error.message, "error"); }
       return;
     }
-    if (action === "refresh-settings") { readCache.clear(); render(); return; }
+    if (action === "refresh-settings") { clearReadCache(); render(); return; }
     if (action === "export-report") return exportDashboardReport();
     if (target.dataset.copy) {
       const item = (state.result.items || []).find(function (entry) { return entry.id === target.dataset.copy; });
@@ -1276,7 +1420,7 @@
           demoUrl: demoUrl,
           sourceUrl: sourceUrl
         }, { noCache: true });
-        readCache.clear();
+        clearReadCache();
         toast(result.message || "Karya dikirim untuk ditinjau admin.", "success");
         go("showcase");
       } catch (error) { toast(error.message, "error"); button.disabled = false; }
@@ -1298,7 +1442,7 @@
       const formData = new FormData(form);
       try {
         await request("admin.course.save", { id: courseId || "", title: formData.get("title").trim(), level: formData.get("level"), status: formData.get("status"), description: formData.get("description").trim() }, { noCache: true });
-        readCache.clear();
+        clearReadCache();
         toast("Kelas berhasil disimpan.", "success");
         go("manage-courses");
       } catch (error) { toast(error.message, "error"); button.disabled = false; }
@@ -1323,7 +1467,7 @@
           id: moduleId || "", courseId: courseId, title: String(values.get("title")).trim(),
           sortOrder: Number(values.get("sortOrder")), required: form.elements.required.checked
         }, { noCache: true });
-        readCache.clear();
+        clearReadCache();
         toast("Modul berhasil disimpan.", "success");
         go("manage-curriculum/" + encodeURIComponent(courseId));
       } catch (error) { toast(error.message, "error"); button.disabled = false; }
@@ -1355,7 +1499,7 @@
           duration: Number(values.get("duration")), sortOrder: Number(values.get("sortOrder")),
           required: form.elements.required.checked
         }, { noCache: true });
-        readCache.clear();
+        clearReadCache();
         toast("Pelajaran berhasil disimpan.", "success");
         go("manage-curriculum/" + encodeURIComponent(courseId));
       } catch (error) { toast(error.message, "error"); button.disabled = false; }
@@ -1384,7 +1528,7 @@
           title: String(values.get("title")).trim(), driveFileId: String(values.get("driveFileId")).trim(),
           required: form.elements.required.checked
         }, { noCache: true });
-        readCache.clear();
+        clearReadCache();
         toast("Materi PDF berhasil disimpan.", "success");
         go("manage-curriculum/" + encodeURIComponent(courseId));
       } catch (error) { toast(error.message, "error"); button.disabled = false; }
@@ -1431,7 +1575,7 @@
           passingScore: Number(formData.get("passingScore")), duration: Number(formData.get("duration")),
           status: formData.get("status"), required: true, questions: questions
         }, { noCache: true });
-        readCache.clear();
+        clearReadCache();
         toast("Kuis berhasil dibuat.", "success");
         go("manage-quizzes");
       } catch (error) { toast(error.message, "error"); button.disabled = false; }
@@ -1467,7 +1611,7 @@
           type: values.get("type"), category: String(values.get("category")).trim(), title: String(values.get("title")).trim(),
           level: values.get("level"), status: values.get("status"), description: String(values.get("description")).trim(), content: String(values.get("content")).trim()
         }, { noCache: true });
-        readCache.clear();
+        clearReadCache();
         toast("Item perpustakaan berhasil disimpan.", "success");
         go("manage-library");
       } catch (error) { toast(error.message, "error"); button.disabled = false; }
@@ -1494,7 +1638,7 @@
           tag: String(values.get("tag") || "").trim(), notes: String(values.get("notes") || "").trim(),
           consentPromosi: form.elements.consentPromosi.checked
         }, { noCache: true });
-        readCache.clear();
+        clearReadCache();
         toast("Kontak CRM berhasil disimpan.", "success");
         go("crm");
       } catch (error) { toast(error.message, "error"); button.disabled = false; }
@@ -1517,7 +1661,7 @@
           title: String(values.get("title")).trim(), message: String(values.get("message")).trim(),
           segment: values.get("segment"), batchSize: Number(values.get("batchSize"))
         }, { noCache: true });
-        readCache.clear();
+        clearReadCache();
         toast(result.message || "Kampanye masuk antrean.", "success");
         go("crm");
       } catch (error) { toast(error.message, "error"); button.disabled = false; }
@@ -1525,6 +1669,8 @@
   }
 
   document.addEventListener("click", function (event) {
+    const googleLogin = event.target.closest("#google-login");
+    if (googleLogin) { startGoogleSignIn(); return; }
     const route = event.target.closest("[data-route]");
     if (route) { event.preventDefault(); go(route.dataset.route); return; }
     const category = event.target.closest("[data-category]");
@@ -1532,6 +1678,18 @@
     const action = event.target.closest("[data-action]");
     if (action) { handleAction(action); return; }
   });
+
+  function prefetchNavigation(event) {
+    const target = event.target.closest && event.target.closest("[data-route]");
+    if (!target || (event.relatedTarget && target.contains(event.relatedTarget))) return;
+    prefetchRoute(target.dataset.route).catch(function (error) {
+      console.warn("Prefetch halaman dilewati:", error.message);
+    });
+  }
+
+  document.addEventListener("pointerover", prefetchNavigation, { passive: true });
+  document.addEventListener("touchstart", prefetchNavigation, { passive: true });
+  document.addEventListener("focusin", prefetchNavigation);
 
   document.addEventListener("keydown", function (event) {
     if (event.key === "Escape" && state.mobileMenuOpen) setMobileMenuOpen(false);
@@ -1577,7 +1735,7 @@
   });
 
   window.addEventListener("beforeunload", function () {
-    readCache.clear();
+    clearReadCache();
   });
 
   boot();
